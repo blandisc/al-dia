@@ -3,12 +3,11 @@ import SwiftData
 import XCTest
 @testable import Centavo
 
-/// Prueba temporal, sin commit: dos cobros iguales en todo, contra lo que haría la app con cada uno por separado.
-/// Se copia a CentavoTests/, `xcodegen generate`, y corre con -only-testing:CentavoTests/PruebaDosIguales.
-/// TEST_RUNNER_PARES=0,1,2 elige qué pares (`pairs`); sin ella, todos. El resultado sale en renglones «IGU|» y «TRZ|».
-/// Hecha para 93459be: en la 454 no existen AnsweredCharges, ChargeWays, SetAside ni Deletion.
+/// Dos cobros iguales en todo, contra lo que haría la app con cada uno por separado: lo que se hace con uno no toca al otro.
+/// Siempre corre con dos de la 454, con 20 segundos de diferencia, una vez. Antes de repartir una versión:
+/// `TEST_RUNNER_PARES=7,8,9,10,13 TEST_RUNNER_RONDAS=8` (los identificadores salen al azar). Queda en renglones «IGU|» y «TRZ|».
 @MainActor
-final class PruebaDosIguales: XCTestCase {
+final class TwinsFrom454Tests: XCTestCase {
     let cal = Calendar.current
     let keys = [Subscription.key, Subscription.dismissedKey, FixedPlan.key, FixedPlan.removedKey, PairedSave.journalKey,
                 AnsweredCharges.key, ChargeWays.key, RecurringExpenses.retiredKey, SetAside.key]
@@ -16,15 +15,18 @@ final class PruebaDosIguales: XCTestCase {
     /// `hair`: con la fracción que la app pone hoy a lo escrito a mano. `old`: guardado por la 454, sin forma elegida.
     let pairs = [Pair(name: "hoy exacta", gap: 0, hair: true, wallet: false, old: false),
                  Pair(name: "hoy 20 s", gap: 20, hair: true, wallet: false, old: false),
-                 Pair(name: "hoy 1 h", gap: 3600, hair: true, wallet: false, old: false),
+                 Pair(name: "hoy 1 h 7 min", gap: 4020, hair: true, wallet: false, old: false),
                  Pair(name: "Wallet 20 s", gap: 20, hair: false, wallet: true, old: false),
                  Pair(name: "sin fracción exacta", gap: 0, hair: false, wallet: false, old: false),
                  Pair(name: "sin fracción 20 s", gap: 20, hair: false, wallet: false, old: false),
-                 Pair(name: "sin fracción 1 h", gap: 3600, hair: false, wallet: false, old: false),
+                 Pair(name: "sin fracción 1 h 7 min", gap: 4020, hair: false, wallet: false, old: false),
                  Pair(name: "de la 454 exacta", gap: 0, hair: false, wallet: false, old: true),
                  Pair(name: "de la 454 20 s", gap: 20, hair: false, wallet: false, old: true),
-                 Pair(name: "de la 454 1 h", gap: 3600, hair: false, wallet: false, old: true),
-                 Pair(name: "de la 454 Wallet 20 s", gap: 20, hair: false, wallet: true, old: true)]
+                 Pair(name: "de la 454 1 h 7 min", gap: 4020, hair: false, wallet: false, old: true),
+                 Pair(name: "de la 454 Wallet 20 s", gap: 20, hair: false, wallet: true, old: true),
+                 Pair(name: "hoy 7 min", gap: 420, hair: true, wallet: false, old: false),
+                 Pair(name: "sin fracción 7 min", gap: 420, hair: false, wallet: false, old: false),
+                 Pair(name: "de la 454 7 min", gap: 420, hair: false, wallet: false, old: true)]
     func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 10, s: Int = 0) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, second: s))! }
 
     struct Out { var days: [String: Int] = [:]; var solos = 0, esperan = 0, paid = 0, asks = 0; var sheets: [String] = []; var trace: [String] = [] }
@@ -106,6 +108,11 @@ final class PruebaDosIguales: XCTestCase {
             }
             out.trace.append("      esperan=\(SubscriptionBook.saved.map { "\($0.id.uuidString.prefix(4)) marcas \($0.marks.keys.sorted())" }) planes=\(FixedPlan.saved.map { "\($0.id.uuidString.prefix(4)) \($0.firstDate.formatted(f))" })")
         }
+        // El id con el que «Cobros» conoce a cada uno.
+        var series: [String: String] = [:]
+        for w in who {
+            if case .waiting(let id, _) = state(mine[w]![0]) { series[w] = id.uuidString } else { series[w] = mine[w]![0].fixedID }
+        }
         try dump("20 dic, antes")
         // Lo del que no se toca: sus renglones y de qué serie es cada uno.
         let still = who.first { w in who.count == 2 && !ops.contains { $0.hasPrefix(w) } }
@@ -126,7 +133,8 @@ final class PruebaDosIguales: XCTestCase {
                 for one in who { mine[one] = mine[one]!.compactMap { $0 === row ? (one == w ? nil : e) : (row !== e && $0 === e ? nil : $0) } }
             }
             func its() -> Subscription? {
-                if case .waiting(let id, _)? = rows.first.map(state), let one = SubscriptionBook.saved.first(where: { $0.id == id }) { return one }
+                if let one = SubscriptionBook.saved.first(where: { $0.id.uuidString == series[w] }) { return one }
+                out.sheets.append("en Cobros no está el de \(w): se toca el que espera")
                 return SubscriptionBook.saved.first { !$0.isCancelled(now: now) }
             }
             switch part[1] {
@@ -147,6 +155,21 @@ final class PruebaDosIguales: XCTestCase {
                 guard let one = its() else { out.sheets.append("ninguno espera en Cobros"); break }
                 let next = one.nextDue(from: now.addingTimeInterval(86_400))!.date
                 try RepeatSwitch.turnAlone(one.id, from: next, in: ctx, primary: "MXN", now: now) { _ in }
+            case "pago-cobros":
+                // «Cobros» abre el gasto que repite, o la hoja del que está por empezar (`NewChargeSheet.saveWaiting`).
+                if let o = try ctx.fetch(HomeModel.originals).first(where: { $0.repeatsMonthly == true && $0.fixedID == series[w] }) {
+                    if state(o).how != .alone { out.sheets.append("en Cobros, la hoja de \(w) dice \(state(o).how.map { "\($0)" } ?? "off")") }
+                    try apply(o, .payment)
+                } else if let plan = FixedPlan.saved.first(where: { $0.id.uuidString == series[w] }) {
+                    let first = Subscription.noon(of: plan.firstDate)
+                    var made = Subscription(name: plan.merchant, icon: "", color: 0, terms: .init(
+                        from: cal.startOfDay(for: first), amount: plan.value, currency: plan.currency, estimated: false, rule: rule, first: first,
+                        day: plan.day ?? cal.component(.day, from: first)))
+                    made.counts = plan.counts; made.id = plan.id
+                    SubscriptionBook.add(made)
+                    FixedPlan.save(FixedPlan.saved.filter { $0.id != plan.id })
+                } else { out.sheets.append("en Cobros ya no está el de \(w)") }
+            case "quita-cobros": if let one = its() { SubscriptionBook.remove(one.id) }; gone.insert(w)
             case "para-hoja": try apply(rows[0], nil); gone.insert(w)
             case "para-cobros":
                 if how == .payment { if let one = its() { RepeatSwitch.cancel(one.id, in: ctx, primary: "MXN", now: now) } }
@@ -199,6 +222,8 @@ final class PruebaDosIguales: XCTestCase {
             ("3 Pago, borrar último, Solo desde Cobros", ["x pago", "x borra-último", "x solo-cobros"]),
             ("3 Pago, borrar en medio, Solo desde Cobros", ["x pago", "x borra-medio", "x solo-cobros"]),
             ("3c Pago, Solo desde Cobros, sin borrar", ["x pago", "x solo-cobros"]),
+            ("3d ida y vuelta dos veces desde Cobros", ["x pago-cobros", "x solo-cobros", "x pago-cobros", "x solo-cobros"]),
+            ("5b los dos a Pago y a Solo desde Cobros", ["x pago-cobros", "y pago-cobros", "x solo-cobros", "y solo-cobros"]),
             ("3.1 se queda en Pago", ["x pago"]), ("3.1 Pago y borrar último", ["x pago", "x borra-último"]),
             ("4 dejar de repetir, hoja", ["x para-hoja"]), ("4 dejar de repetir, Cobros", ["x para-cobros"]),
             ("5b los dos de Solo a Pago", ["x pago", "y pago"]), ("5b y borrar primero de uno", ["x pago", "y pago", "x borra-primero"]),
@@ -207,9 +232,11 @@ final class PruebaDosIguales: XCTestCase {
             ("6 borrar último de uno, el otro Pago y Solo", ["x borra-último", "y pago", "y solo"])]
         let pay: [(String, [String])] = [
             ("5 nada", []), ("5 borrar último pago de uno", ["x borra-último"]), ("5 borrar primer pago de uno", ["x borra-primero"]),
-            ("5 cancelar uno, hoja", ["x para-hoja"]), ("5 cancelar uno, Cobros", ["x para-cobros"]), ("5 uno pasa a Solo", ["x solo", "x sin-pagos"]),
+            ("5 cancelar uno, hoja", ["x para-hoja"]), ("5 cancelar uno, Cobros", ["x para-cobros"]), ("5 quitar uno, Cobros", ["x quita-cobros"]),
+            ("5 uno pasa a Solo desde Cobros", ["x solo-cobros", "x sin-pagos"]), ("5 uno pasa a Solo", ["x solo", "x sin-pagos"]),
             ("5 borrar último de uno y pasarlo a Solo", ["x borra-último", "x solo", "x sin-pagos"])]
-        let wanted = ProcessInfo.processInfo.environment["PARES"].map { $0.split(separator: ",").compactMap { Int($0) } } ?? Array(pairs.indices)
+        let rounds = ProcessInfo.processInfo.environment["RONDAS"].flatMap(Int.init) ?? 1
+        let wanted = ProcessInfo.processInfo.environment["PARES"].map { $0.split(separator: ",").compactMap { Int($0) } } ?? [8]
         for index in wanted { let kind = pairs[index]; for (how, list) in [(HowNoted.alone, alone), (.payment, pay)] {
             for (label, ops) in list { for weekly in [false, true] { for target in ["primero", "segundo"] {
                 var tally: [String: Int] = [:], sample: [String: [String]] = [:]
@@ -217,7 +244,7 @@ final class PruebaDosIguales: XCTestCase {
                 let these = target == "primero" ? ops : ops.map { $0.hasPrefix("x") ? "y" + $0.dropFirst() : $0.hasPrefix("y") ? "x" + $0.dropFirst() : $0 }
                 let a = try world(["x"], these, weekly: weekly, kind: kind, start: how), b = try world(["y"], these, weekly: weekly, kind: kind, start: how)
                 let want = a.days.merging(b.days, uniquingKeysWith: +)
-                for _ in 0..<8 {
+                for _ in 0..<rounds {
                     try await Task.sleep(for: .milliseconds(5))
                     let got = try world(["x", "y"], these, weekly: weekly, kind: kind, start: how)
                     var bad: [String] = []
@@ -230,7 +257,10 @@ final class PruebaDosIguales: XCTestCase {
                     tally[key, default: 0] += 1; if sample[key] == nil { sample[key] = got.trace }
                 }
                 for (key, n) in tally.sorted(by: { $0.key < $1.key }) {
-                    print("IGU|\(label)|\(weekly ? "semanal" : "mensual")|\(kind.name)|se toca el \(target)|\(n)/8|\(key)")
+                    print("IGU|\(label)|\(weekly ? "semanal" : "mensual")|\(kind.name)|se toca el \(target)|\(n)/\(rounds)|\(key)")
+                    // Conocido: tras borrar el último pago, «Solo» vuelve a preguntar por ese cobro. El gasto lo quitó la persona.
+                    let isKnown = label == "5 borrar último de uno y pasarlo a Solo" && key.contains("por verificar 1 de 0")
+                    if !key.hasPrefix("BIEN ["), !isKnown { XCTFail("\(label), \(weekly ? "semanal" : "mensual"), \(kind.name), se toca el \(target): \(key)") }
                     if !key.hasPrefix("BIEN [") { for l in sample[key]! { print("TRZ|\(label)|\(kind.name)|\(weekly ? "semanal" : "mensual")|\(target)|\(l)") } }
                 }
             } } } }

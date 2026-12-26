@@ -1288,3 +1288,4 @@ El dueño: «ya tiene que llevar la pantalla con las novedades… para que si le
 - **Otro gasto del mismo segundo no es el pago que se esperaba.**
 - **Si la app se cierra a la mitad de restaurar,** restaurar otra vez lo deja completo.
 - **Prueba:** `RestoreChargesTests`, `RepeatSwitchTests` y `Tools/dos-iphone/fijas.sh`. El probador busca cada cobro por su serie y su día, y se revisa a sí mismo con `--pierde`, `--duplica` y `--fantasma`.
+- **Actualizar se prueba con datos de verdad viejos:** `UpdateTests` abre lo que escribieron la 454 y la 417 (inventado, `Tools/datos-viejos`) y compara gasto por gasto, cobro por cobro, presupuesto y «Mi dinero». `TwinsFrom454Tests` cuida dos cobros iguales que vienen de la 454.
