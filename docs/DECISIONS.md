@@ -1279,3 +1279,12 @@ El dueño: «ya tiene que llevar la pantalla con las novedades… para que si le
 - **Riesgo aceptado:** con un iPhone en la 454 y otro actualizado, un cambio hecho en la 454 puede deshacerse o verse doble. Se actualizan los dos.
 - **Con una versión posterior en el otro iPhone,** esta conserva lo que no entiende: un dato nuevo, una manera nueva de anotarlo o un cobro que no sabe leer.
 - **Prueba:** `Tools/dos-iphone.sh --cambia`, `--iguales`, `--cortas` y `Tools/dos-iphone/fijas.sh`.
+
+## 2026-12-26 — Restaurar con otro iPhone en la misma cuenta
+- **Restaurar sigue reemplazando todo.** Lo de después del respaldo se va y una compra corregida queda una sola vez, como dice la pregunta. Se descartó dejar siempre lo que el respaldo no conoce: mezclaba los dos y devolvía lo ya corregido.
+- **Una excepción, para no perder:** el cobro que el respaldo da por anotado y no trae (se hizo antes de recibirlo de iCloud) se queda, porque nadie lo volvería a anotar. Se reconoce por el día en que tocaba, aunque se haya movido o corregido. Si el respaldo dice que se borró, se va.
+- **De varias copias del mismo cobro se queda la que se queda en todos los iPhone,** aunque el respaldo traiga otra.
+- **Un día que ya tiene su gasto no se anota otra vez** al cambiar cada cuándo o cómo se anota. El primero de una serie que sigue desde otro dice de qué cobro era.
+- **Otro gasto del mismo segundo no es el pago que se esperaba.**
+- **Si la app se cierra a la mitad de restaurar,** restaurar otra vez lo deja completo.
+- **Prueba:** `RestoreChargesTests`, `RepeatSwitchTests` y `Tools/dos-iphone/fijas.sh`. El probador busca cada cobro por su serie y su día, y se revisa a sí mismo con `--pierde`, `--duplica` y `--fantasma`.

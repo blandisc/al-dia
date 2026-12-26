@@ -258,7 +258,7 @@ final class Story {
         /// En qué iPhone se borró a mano: siendo el único, o habiendo dos.
         var gone = Set<String>(), goneOfTwo = Set<String>()
     }
-    private var ledger: [Charge] = []
+    private var ledger: [Charge] = [], ruleChanges: [String: Int] = [:]
 
     private static func due(_ one: Expense) -> Date {
         #if CON_NOMBRE
@@ -359,14 +359,18 @@ final class Story {
         }
         // Solo caen en los días de la serie, por semana o por mes, desde el primero que se vio.
         for (at, row) in rows.sorted(by: { $0.key < $1.key }) where row.rawAmount == nil {
-            let its = ledger.filter { $0.of == ledger[at].of }.map(\.date).sorted()
+            // También desde un pago enlazado: el cobro sigue desde ese día.
+            let its = (ledger.filter { $0.of == ledger[at].of }.map(\.date) + phone.all.filter { $0.rawAmount != nil && linked($0, on: phone) == ledger[at].of }.map(\.date)).sorted()
             let isOwn = its.contains { first in
                 Self.isDay(first, ledger[at].date) && first == its[0] || [RepeatRule.monthly, .weeks(1)].contains { rule in
                     RecurringSchedule.dates(rule: rule, anchor: first, day: rule == .monthly ? Self.calendar.component(.day, from: first) : nil, after: first,
                                             through: ledger[at].date.addingTimeInterval(3 * 86_400), calendar: Self.calendar).contains { Self.isDay($0, ledger[at].date) }
                 }
             }
-            if !isOwn { all.append(Failure(what: "FANTASMA, en un día que no tocaba", detail: "\(name(ledger[at].of)) del \(Self.show(ledger[at].date))")) }
+            // De cada semana a cada mes y de regreso, sigue desde el día que decía la hoja, que puede caer en otro día de la semana.
+            let isShifted = ruleChanges[row.merchant, default: 0] > 1
+            if !isOwn { all.append(Failure(what: isShifted ? "aparte: otro día de la semana tras cambiar cada cuándo" : "FANTASMA, en un día que no tocaba",
+                                           detail: "\(name(ledger[at].of)) del \(Self.show(ledger[at].date))", isAccepted: isShifted)) }
         }
         return all
     }
@@ -755,6 +759,7 @@ if twinLives.count != 2 { twinLives["faltó"] = true }
                 default: .init(how: state.how == .alone ? .payment : .alone, rule: rule)
                 }
                 let words = RecurringExpenses.words(one), from = one.date, old = Self.series(one, state)
+                if step.kind == .rule { ruleChanges[one.merchant, default: 0] += 1 }
                 if step.kind == .fix { one.amount = Decimal(1_000 + Int(step.b % 9_000)) }
                 if step.kind != .fix, step.kind != .rule { isHalted[one.merchant] = step.kind == .halt }
                 let settle = RepeatSwitch.apply(choice, to: one, from: state, dateUnchanged: true, in: context, primary: "MXN", now: now)

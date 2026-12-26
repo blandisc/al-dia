@@ -29,6 +29,9 @@
 - La explicación de «Cobros» solo sale mientras no tienes ninguno.
 
 ### Fixed
+- Restaurar un respaldo con otro iPhone en tu cuenta ya no pierde un cobro que se repite: ni el que tenía dos copias, ni el que todavía no le llegaba al iPhone que hizo el respaldo.
+- Cambiar un cobro de cada semana a cada mes y de regreso ya no anota dos veces el mismo día, ni deja un cobro de más cada mes.
+- Otro gasto hecho en el mismo segundo que un pago ya no impide que se anote ese cobro.
 - Un cobro del día 1, anotado de madrugada, ya no se anota otra vez si viajas hacia el oeste.
 - Con VoiceOver, «Cómo funciona» ya dice dónde está «No cuenta»: en la hoja del gasto, a la vista.
 - Con la letra más grande, el total de «Cobros» ya no se parte en dos renglones.

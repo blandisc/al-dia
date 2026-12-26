@@ -267,9 +267,15 @@ final class RepeatSwitchTests: XCTestCase {
         spend(45, "Café", day.addingTimeInterval(0.4))
         try context.save()
         XCTAssertEqual(ChargeWays.paid(rent, on: day, in: context, now: now, calendar: calendar), .onItsWay)
-        spend(100, "Renta", day)
-        try context.save()
-        XCTAssertEqual(ChargeWays.paid(rent, on: day, in: context, now: now, calendar: calendar), .here)
+        // El pago de verdad sí, aunque iCloud redondee su hora, o se haya corregido su monto o cambiado su comercio.
+        let real = spend(100, "Renta", day)
+        for (seconds, amount, merchant) in [(0, 100, "Renta"), (0.9, 100, "Renta"), (-0.9, 100, "Renta"), (0, 112, "Renta"), (0, 100, "Renta Centro")] as [(Double, Decimal, String)] {
+            (real.date, real.amount, real.merchant) = (day.addingTimeInterval(seconds), amount, merchant)
+            try context.save()
+            for later in [now, at(3, 14), at(4, 1)] {
+                XCTAssertEqual(ChargeWays.paid(rent, on: day, in: context, now: later, calendar: calendar), .here, "\(seconds) s, \(amount), \(merchant)")
+            }
+        }
     }
 
     /// Lo que se guarda del cobro lleva cada cuándo y el nombre de hoy: si su gasto falta, sigue con eso.

@@ -19,10 +19,13 @@ simulador. Lo único fingido son iCloud, los ajustes y el azar, para poder repet
     Tools/dos-iphone.sh --con-454          # el segundo sigue en la 454
     Tools/dos-iphone.sh --cortas 4         # todas las combinaciones de cuatro pasos tras crear el cobro, no al azar
     Tools/dos-iphone.sh --semilla 812 --cada         # cómo queda cada iPhone después de cada paso
+    Tools/dos-iphone.sh --cambia --pierde  # quita un cobro a propósito al final; también --duplica y --fantasma
     Tools/dos-iphone/fijas.sh              # las que alguna vez fallaron (después de compilar)
 
 Sale con error si algo se pierde, se repite, regresa o no queda igual. Lo que se acepta a propósito («Datos a salvo», en
 DECISIONS) se cuenta como «aparte». «Con choque» son las historias en las que la app quitó algo por su cuenta.
+
+Con `--pierde`, `--duplica` y `--fantasma` se revisa al probador: si dice «NO VIO el error puesto a propósito», sus ceros no valen.
 
 Memoria: cada proceso hace 500 historias, termina y suelta todo; ninguno pasa de 1 GB ni entre todos de 4. Si uno lo pasa,
 se detiene y dice «INCOMPLETA»: esa corrida no cuenta.
