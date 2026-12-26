@@ -49,6 +49,7 @@ func main() throws {
             let story = try Story(seed: seed, containers: containers, tells: false), failure = try story.run(steps(seed))
             if story.clashes > 0 { print("choca\t\(seed)\t") }
             if let failure { print("\(failure.what)\t\(seed)\t\(failure.detail)") }
+            for what in Set(story.others.filter { !$0.isAccepted }.map(\.what)).subtracting([failure?.what ?? ""]) { print("además: \(what)\t\(seed)\t") }
         }
         let used = megabytes()
         if CommandLine.arguments.contains("--memoria"), Int(Date().timeIntervalSince(start)) / 30 > told {
@@ -98,7 +99,7 @@ func split(from: UInt64, total: UInt64) throws {
     let heard = Heard(), queue = OperationQueue()
     queue.maxConcurrentOperationCount = parts
     let options = (option("--cortas").map { ["--cortas", "\($0)"] } ?? [])
-        + CommandLine.arguments.filter { ["--sin-apartado", "--restaurar-como-antes", "--uno", "--zonas", "--con-454", "--cambia", "--detiene", "--iguales"].contains($0) }
+        + CommandLine.arguments.filter { ["--sin-apartado", "--restaurar-como-antes", "--uno", "--zonas", "--con-454", "--cambia", "--detiene", "--iguales", "--pierde", "--duplica", "--fantasma"].contains($0) }
     for first in stride(from: from, to: from + total, by: UInt64.Stride(each)) {
         let count = min(each, from + total - first)
         queue.addOperation {
@@ -123,7 +124,7 @@ func split(from: UInt64, total: UInt64) throws {
     if let heavy = found.removeValue(forKey: "memoria")?.first { print("dos-iphone: DETENIDO, un proceso pasó de \(limit) MB (historia \(heavy.seed), \(heavy.detail) MB)") }
     let clashed = found.removeValue(forKey: "choca")?.count ?? 0
     let apart = found.filter { $0.key.hasPrefix("aparte") }.values.map(\.count).reduce(0, +)
-    let bad = found.values.map(\.count).reduce(0, +) - apart
+    let bad = found.filter { !$0.key.hasPrefix("además") }.values.map(\.count).reduce(0, +) - apart
     print("dos-iphone: \(isWhole ? "" : "INCOMPLETA, \(done) de ")\(total) historias\(CommandLine.arguments.contains("--uno") ? " de un solo iPhone" : "") en \(Int(Date().timeIntervalSince(start))) s, \(clashed) con choque, \(bad) mal, \(apart) aparte")
     for (what, all) in found.sorted(by: { $0.value.count > $1.value.count }) {
         let few = all.sorted { $0.seed < $1.seed }.prefix(4).map { "\($0.seed)" }.joined(separator: ", ")

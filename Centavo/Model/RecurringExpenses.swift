@@ -438,7 +438,8 @@ enum RecurringExpenses {
     /// What a backup brings in place of what there is. One that is already here says what the backup says,
     /// and stays: taken away and written again, the other iPhone saw the two at once for a while, took one
     /// for a repeat of the other, and then the one it had kept went too (2026-12-25, independent review).
-    static func replace(_ old: [Expense], with new: [Expense], in context: ModelContext) {
+    /// `keeping`: the ones `unheard` says.
+    static func replace(_ old: [Expense], with new: [Expense], keeping kept: [Expense] = [], in context: ModelContext) {
         var left = old
         func take(_ isIt: (Expense) -> Bool) -> Expense? { left.firstIndex(where: isIt).map { left.remove(at: $0) } }
         func isAlike(_ one: Expense, _ other: Expense) -> Bool {
@@ -449,12 +450,13 @@ enum RecurringExpenses {
         func isIt(_ one: Expense, _ other: Expense) -> Bool {
             one.fixedID == other.fixedID && (one.fixedID != nil || isAlike(one, other))
         }
-        func isRepeated(_ one: Expense) -> Bool { old.filter { isIt($0, one) }.count > new.filter { isIt($0, one) }.count }
+        func isRepeated(_ one: Expense) -> Bool { old.filter { isIt($0, one) }.count > max(1, new.filter { isIt($0, one) }.count) }
         // First the very same, then the other one of the same charge: never one that is another's.
         var waiting: [Expense] = []
         for one in new {
             if isRepeated(one) { rename(one); context.insert(one); continue }
             // Of those of its charge, the one that stays on every iPhone says it: the same backup leaves the same one.
+            // Also when it isn't the one the backup brings: the other iPhone was deleting that one, and none was left (2026-12-26).
             if chargeID(one) != nil, !isStopped(one),
                let lowest = left.filter({ !isStopped($0) && isOne($0, one) && $0.cameFromWallet == one.cameFromWallet && !isRepeated($0) }).min(by: { rank($0) < rank($1) }),
                let same = take({ $0 === lowest }) {
@@ -477,7 +479,35 @@ enum RecurringExpenses {
                 context.insert(one)
             }
         }
-        left.forEach(context.delete)
+        left.filter { one in !kept.contains { $0 === one } }.forEach(context.delete)
+    }
+
+    /// The charges a backup counts as written down and doesn't bring: it was made on an iPhone that already knew how far
+    /// the series had got, with the expense still on its way. Taken away, nobody writes them again (2026-12-26). Only
+    /// those: what came after the backup goes, and so does what the backup (`answers`) says was deleted.
+    static func unheard(_ old: [Expense], by new: [Expense], answers: String) -> [Expense] {
+        let gone = AnsweredCharges.gone(answers), moved = AnsweredCharges.moved(answers), back = Set(new.compactMap(\.fixedID))
+        let series = Dictionary(grouping: new.filter { $0.repeatsMonthly == true && $0.fixedID != nil }) { $0.fixedID ?? "" }
+        let days = series.compactMapValues { all -> [ChargeName]? in
+            guard let one = all.max(by: { ($0.repeatsThrough ?? $0.date) < ($1.repeatsThrough ?? $1.date) }) else { return nil }
+            return RecurringSchedule.dates(rule: one.rule, anchor: one.date, day: one.repeatDay, after: one.date, through: one.repeatsThrough ?? one.date,
+                                           calendar: .current).map { ChargeName(due: $0, own: "-", calendar: .current) }
+        }
+        return old.filter { one in
+            guard let row = one.fixedID, !back.contains(row), !isStopped(one), let of = one.fixedOf, let its = days[of], let charge = chargeID(one) else { return false }
+            // Moved before the backup, and its row not here either: it was the charge of the day it left.
+            let left = gone.filter { moved.contains($0.key) && $0.value == row }.map(\.key)
+            return ([charge] + left).contains { charge in
+                guard let second = ChargeName.parts(of: charge)?.second else { return false }
+                let day = charge == chargeID(one) ? named(one)?.day : nil
+                guard its.contains(where: { $0.isSame(day: day, second: second) }), !new.contains(where: { isOne($0, one, loosely: true) }) else { return false }
+                return !gone.contains { said, who in
+                    guard let other = ChargeName.parts(of: said), other.of == of,
+                          (day != nil && ChargeName(who)?.day == day) || ChargeName.isNear(other.second, second) else { return false }
+                    return !moved.contains(said) || who.map(back.contains) == true
+                }
+            }
+        }
     }
 
     /// The one a series starts from, brought by the backup with none here: with a fraction of its own, or the two that
@@ -790,9 +820,6 @@ enum RecurringExpenses {
         private let ends: (id: String, said: Expense)?
         /// The day it was moved from, with the other iPhone's own still on it: that one is the charge.
         private let leftThere: [String]
-        /// Of two of one charge, the one that stays: if the other iPhone was taking that very one away, it comes back
-        /// from here (2026-12-26, with a backup restored on one and a repeat deleted on the other none was left).
-        private let stays: SetAside.Entry?
 
         init(_ picked: Expense, in context: ModelContext) {
             let other = twin(ofKept: picked, in: context)
@@ -812,7 +839,6 @@ enum RecurringExpenses {
             // own still on its day, no charge is deleted: one of two is.
             if only != nil, let due = from.first { only = leftThere.isEmpty ? due : nil }
             (charge, row) = (only, expense.fixedID)
-            stays = twins(of: mine, in: context).first.flatMap { one in RecurringExpenses.chargeID(one).map { SetAside.entry(one, charge: $0) } }
             let date = expense.date, isLast = (expense.repeatsMonthly == true || isStopped(expense)) && !hasTwin(expense, in: context)
             original = isLast ? expense.fixedID.map { ($0, date) } : nil
             ends = isLast && expense.repeatsMonthly == true ? expense.fixedID.flatMap { id in (try? Expense(backup: mine.backedUp)).map { (id, $0) } } : nil
@@ -826,7 +852,6 @@ enum RecurringExpenses {
             // Deleted is deleted: not kept aside either.
             SetAside.forget(charge: charge ?? original.map { AnsweredCharges.original($0.id) }, row: row)
             for one in leftThere { answer(one, row: nil, gone: false) }
-            if let stays { SetAside.add([stays]) }
             if let original { noteOriginal(original.id, at: original.date, gone: true) }
         }
     }

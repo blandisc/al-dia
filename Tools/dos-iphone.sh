@@ -39,6 +39,7 @@ FLAGS=""
 [ -f "$DIR/Sources/DosIPhone/SetAside.swift" ] || FLAGS="$FLAGS .define(\"SIN_APARTADO\"),"
 [ ! -f "$DIR/CentavoCore/Sources/CentavoCore/ChargeName.swift" ] || FLAGS="$FLAGS .define(\"CON_NOMBRE\"),"
 [ ! -f "$DIR/Sources/DosIPhone/ChargeWays.swift" ] || FLAGS="$FLAGS .define(\"CON_FORMA\"),"
+! grep -q "func unheard" "$DIR/Sources/DosIPhone/RecurringExpenses.swift" || FLAGS="$FLAGS .define(\"CON_QUEDAN\"),"
 poner "$DIR/Package.swift" <<P
 // swift-tools-version: 6.0
 import PackageDescription

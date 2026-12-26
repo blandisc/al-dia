@@ -1149,8 +1149,11 @@ enum DailyBackup {
         context.autosaveEnabled = false
         do {
             let old = try context.fetch(FetchDescriptor<Expense>())
-            RecurringExpenses.noteRestored(old, by: expenses)
-            RecurringExpenses.replace(old, with: expenses, in: context)
+            var answers = ""
+            if case .text(let text) = payload.settings[AnsweredCharges.key] { answers = text }
+            let kept = RecurringExpenses.unheard(old, by: expenses, answers: answers)
+            RecurringExpenses.noteRestored(old, by: expenses + kept)
+            RecurringExpenses.replace(old, with: expenses, keeping: kept, in: context)
             try context.save()
         } catch {
             context.rollback()

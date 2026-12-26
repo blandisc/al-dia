@@ -134,7 +134,9 @@ enum ChargeWays {
         if mark.skipped == true { return .here }
         guard let payment = mark.payment else { return .no }
         let from = payment.date.addingTimeInterval(-1), to = payment.date.addingTimeInterval(1), name = "\(one.id.uuidString)|\(Subscription.dueKey(day, calendar: calendar))"
-        let isHere = ((try? context.fetchCount(FetchDescriptor<Expense>(predicate: #Predicate { $0.date > from && $0.date < to }))) ?? 0) > 0
+        let near = (try? context.fetch(FetchDescriptor<Expense>(predicate: #Predicate { $0.date > from && $0.date < to }))) ?? []
+        // Another expense of that same second is not the payment: it kept this one from ever being noted (2026-12-26).
+        let isHere = near.contains { $0.merchant == payment.merchant || "\($0.amount)" == payment.amount }
         var all = missing
         if isHere { all[name] = nil; note(all); return .here }
         let since = all[name] ?? now

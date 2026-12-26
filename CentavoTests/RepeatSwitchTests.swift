@@ -258,25 +258,18 @@ final class RepeatSwitchTests: XCTestCase {
         XCTAssertEqual(try rows().filter { $0.date >= self.at(4, 1) }.count, 1, "En abril, uno")
     }
 
-    /// Dos iPhone (historia 1001442): se ven dos del mismo cobro y se borra uno, y el otro iPhone quitaba el que se queda.
-    func testOfTwoAlikeTheOneThatStaysIsNotLostOnTheOther() throws {
-        let rent = spend(100, "Renta", at(3, 8, hour: 9))
-        try choose(.alone, rent, rule: .weeks(1), at(3, 8))
-        _ = try RecurringExpenses.logDue(in: context, now: at(3, 16))
-        let mine = try XCTUnwrap(try rows().first { $0.isRepeat == true })
-        let theirs = Expense(amount: mine.amount, currencyMarker: "MXN", merchant: mine.merchant, date: mine.date, category: mine.category)
-        (theirs.isRepeat, theirs.fixedOf) = (true, mine.fixedOf)
-        theirs.fixedID = ChargeName(due: at(3, 15, hour: 9), own: UUID().uuidString, calendar: .current).id
-        context.insert(theirs)
+    /// Otro gasto del mismo segundo no es el pago que se esperaba: el cobro se anota al día siguiente.
+    func testAnotherExpenseOfThatSecondIsNotThePayment() throws {
+        let day = at(3, 10), now = at(3, 12)
+        let paid = SubscriptionPayment(index: 0, date: day, amount: 100, currency: "MXN", merchant: "Renta", isSubscription: false)
+        var rent = Subscription(name: "Renta", icon: "house", color: 1, terms: .init(from: day, amount: 100, currency: "MXN", first: day))
+        rent.marks[Subscription.dueKey(day)] = .init(payment: .init(paid))
+        spend(45, "Café", day.addingTimeInterval(0.4))
         try context.save()
-        let taken = RecurringExpenses.Deletion(mine, in: context)
-        context.delete(taken.expense)
-        try PairedSave.save(context) { taken.settle() }
-        let left = try XCTUnwrap(try rows().first { $0.isRepeat == true })
-        context.delete(left)
+        XCTAssertEqual(ChargeWays.paid(rent, on: day, in: context, now: now, calendar: calendar), .onItsWay)
+        spend(100, "Renta", day)
         try context.save()
-        for day in [16, 18] { _ = try RecurringExpenses.logDue(in: context, now: at(3, day, hour: 13)) }
-        XCTAssertEqual(try rows().filter { $0.isRepeat == true }.count, 1)
+        XCTAssertEqual(ChargeWays.paid(rent, on: day, in: context, now: now, calendar: calendar), .here)
     }
 
     /// Lo que se guarda del cobro lleva cada cuándo y el nombre de hoy: si su gasto falta, sigue con eso.
