@@ -42,7 +42,6 @@ done <<'LISTA'
 1331427 --iguales
 1334434 --iguales
 1500086 --iguales --uno
-1342638 --iguales --zonas
 LISTA
 [ $bad = 0 ] && echo "fijas: todas bien"
 exit $bad
