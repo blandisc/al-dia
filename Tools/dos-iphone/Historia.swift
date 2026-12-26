@@ -304,7 +304,10 @@ final class Story {
     }
 
     private func noteDeleted(_ one: Expense, of said: String?, on phone: Phone) {
-        guard let of = said ?? owner(one, on: phone),
+        // Si a este iPhone aún no le llega que se repite, de quién es lo sabe el otro, por el mismo renglón de iCloud.
+        let record = phone.rows.first { $0.value === one }?.key
+        let there = record.flatMap { its in phones.lazy.filter { $0 !== phone }.compactMap { other in other.rows[its].flatMap { self.owner($0, on: other) } }.first }
+        guard let of = said ?? owner(one, on: phone) ?? there,
               let at = ledger.firstIndex(where: { $0.of == of && Self.isDay($0.date, Self.due(one)) }) else { return }
         let alike = phone.all.filter { $0.merchant == one.merchant && owner($0, on: phone) == of && Self.isDay(Self.due($0), ledger[at].date) }.count
         if alike > 1 { ledger[at].goneOfTwo.insert(phone.name) } else { ledger[at].gone.insert(phone.name) }
@@ -732,9 +735,10 @@ if twinLives.count != 2 { twinLives["faltó"] = true }
                     if let id = waiting?.id.uuidString ?? (one.repeatsMonthly == true ? one.fixedID : nil) { twinLives[id] = .some(nil) }
                 }
                 deletedRows.insert(label(one))
+                // De quién es se mira antes: preparar el borrado ya puede pasar la serie a otro gasto.
+                noteDeleted(one, of: name == Self.twin ? waiting?.id.uuidString : nil, on: phone)
                 let taken = RecurringExpenses.Deletion(one, in: context), its = taken.expense
                 deletedRows.insert(label(its))
-                noteDeleted(its, of: waiting?.id.uuidString, on: phone)
                 let gone = PairedSave.Row(its)
                 context.delete(its)
                 try PairedSave.save(context, gone: gone) {
