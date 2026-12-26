@@ -258,6 +258,8 @@ final class Story {
         /// En qué iPhone se borró a mano: siendo el único, o habiendo dos.
         var gone = Set<String>(), goneOfTwo = Set<String>()
     }
+    /// Los dos iguales salieron con la misma hora exacta, uno en cada iPhone (1 de cada 1,000): no se distinguen.
+    private var twinsShareInstant = false
     private var ledger: [Charge] = [], ruleChanges: [String: Int] = [:]
 
     private static func due(_ one: Expense) -> Date {
@@ -348,6 +350,9 @@ final class Story {
             }
             if !one.gone.isEmpty { continue }
             if one.goneOfTwo.count > 1 { all.append(Failure(what: "aparte: de dos, se borró uno a mano en cada iPhone", detail: what, isAccepted: true)); continue }
+            if isTwin, twinsShareInstant, ledger.contains(where: { twinLives[$0.of] != nil && Self.isDay($0.date, one.date) && !($0.gone.isEmpty && $0.goneOfTwo.isEmpty) }) {
+                all.append(Failure(what: "aparte: iguales hasta en el instante, y se borró uno a mano", detail: what, isAccepted: true)); continue
+            }
             let hasPayment = phone.all.contains { $0.rawAmount != nil && $0.merchant == (isTwin ? Self.twin : one.of) && Self.isDay($0.date, one.date) }
             all.append(Failure(what: (isTwin ? "IGUALES: " : "") + "SE PERDIÓ un cobro" + (hasPayment ? ", y el pago de ese día no está enlazado" : ""), detail: what))
         }
@@ -579,6 +584,7 @@ final class Story {
             }
             if when > 0 { for (place, home) in homes.enumerated() { try turnOn(made[place], hows[place], rule, on: home) } }
             // Anotados en cada iPhone en la misma milésima y prendidos antes de sincronizar: 1 de cada 1,000.
+            twinsShareInstant = isEach && abs(made[0].date.timeIntervalSince(made[1].date)) < 0.000_5
             if when == 1, isEach, twinLives.count == 1 { return " (misma milésima)" }
             for home in phones { try open(home) }
 if twinLives.count != 2 { twinLives["faltó"] = true }
