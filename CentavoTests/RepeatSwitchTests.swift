@@ -220,6 +220,65 @@ final class RepeatSwitchTests: XCTestCase {
         XCTAssertEqual(try rows().count, 2)
     }
 
+    /// Un solo iPhone (historia 1203501): cada semana, luego cada mes, a esperar el pago, otra vez cada semana y a «Solo».
+    /// El del 22 se tomaba por el pago del 15, y el 22 se anotaba de nuevo.
+    func testADayThatHasItsExpenseIsNotWrittenAgain() throws {
+        let now = at(3, 22, hour: 12), class1 = spend(100, "Clase", at(3, 15, hour: 9))
+        try choose(.alone, class1, rule: .weeks(1), at(3, 15))
+        _ = try RecurringExpenses.logDue(in: context, now: now)
+        XCTAssertEqual(try rows().count, 2)
+        try choose(.alone, class1, rule: .monthly, now)
+        try choose(.payment, class1, rule: .monthly, now)
+        let last = try XCTUnwrap(try rows().max { $0.date < $1.date })
+        try choose(.payment, last, rule: .weeks(1), now)
+        try choose(.alone, last, rule: .weeks(1), now)
+        _ = try RecurringExpenses.logDue(in: context, now: now)
+        XCTAssertEqual(try rows().count, 2)
+        _ = try RecurringExpenses.logDue(in: context, now: at(3, 29, hour: 12))
+        XCTAssertEqual(try rows().count, 3)
+    }
+
+    /// Dos iPhone (historia 1334238): en uno se corrige el monto y vuelve a «Solo» sin red; en el otro el primero se repite
+    /// otra vez. iCloud junta los campos de los dos, y tiene que seguir siendo el mismo cobro, no uno nuevo.
+    func testTheFirstOneThatWentOnElsewhereIsStillOfItsCharge() throws {
+        let now = at(3, 17), rent = spend(3000, "Renta", at(2, 10, hour: 12))
+        try choose(.alone, rent, at(2, 10, hour: 13))
+        let id = try XCTUnwrap(rent.fixedID)
+        _ = try RecurringExpenses.logDue(in: context, now: now)
+        try choose(.payment, rent, now)
+        let march = try XCTUnwrap(try rows().max { $0.date < $1.date })
+        march.amount = 2888
+        try choose(.payment, march, now)
+        try choose(.alone, rent, now)
+        XCTAssertNotEqual(rent.fixedID, id, "El plan sigue desde otro")
+        (rent.repeatsMonthly, rent.isRepeat, rent.fixedOf) = (true, nil, nil)
+        try context.save()
+        for day in [17, 19] { _ = try RecurringExpenses.logDue(in: context, now: at(4, day)) }
+        XCTAssertEqual(Set(try rows().filter { $0.repeatsMonthly == true }.compactMap(\.fixedID)), [id])
+        XCTAssertEqual(try rows().filter { $0.date >= self.at(4, 1) }.count, 1, "En abril, uno")
+    }
+
+    /// Dos iPhone (historia 1001442): se ven dos del mismo cobro y se borra uno, y el otro iPhone quitaba el que se queda.
+    func testOfTwoAlikeTheOneThatStaysIsNotLostOnTheOther() throws {
+        let rent = spend(100, "Renta", at(3, 8, hour: 9))
+        try choose(.alone, rent, rule: .weeks(1), at(3, 8))
+        _ = try RecurringExpenses.logDue(in: context, now: at(3, 16))
+        let mine = try XCTUnwrap(try rows().first { $0.isRepeat == true })
+        let theirs = Expense(amount: mine.amount, currencyMarker: "MXN", merchant: mine.merchant, date: mine.date, category: mine.category)
+        (theirs.isRepeat, theirs.fixedOf) = (true, mine.fixedOf)
+        theirs.fixedID = ChargeName(due: at(3, 15, hour: 9), own: UUID().uuidString, calendar: .current).id
+        context.insert(theirs)
+        try context.save()
+        let taken = RecurringExpenses.Deletion(mine, in: context)
+        context.delete(taken.expense)
+        try PairedSave.save(context) { taken.settle() }
+        let left = try XCTUnwrap(try rows().first { $0.isRepeat == true })
+        context.delete(left)
+        try context.save()
+        for day in [16, 18] { _ = try RecurringExpenses.logDue(in: context, now: at(3, day, hour: 13)) }
+        XCTAssertEqual(try rows().filter { $0.isRepeat == true }.count, 1)
+    }
+
     /// Lo que se guarda del cobro lleva cada cuándo y el nombre de hoy: si su gasto falta, sigue con eso.
     func testWhatIsKeptOfItSaysItsDaysAndNameAsTheyAreNow() throws {
         let now = at(3, 17), rent = spend(100, "Renta", at(3, 4))

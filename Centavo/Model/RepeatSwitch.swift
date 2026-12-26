@@ -328,7 +328,8 @@ enum RepeatSwitch {
         }
         paid.sort { $0.row.date < $1.row.date }
         let isSameRule = rule == terms.repeatRule
-        var missing = one.isCancelled(now: now) || !isSameRule ? nil : unpaid(found.charges, of: one, after: paid.last?.due, now: now)
+        let own = ownDays(of: id, in: found.rows), open = found.charges.filter { !own.contains(Subscription.dueKey($0.due)) }
+        var missing = one.isCancelled(now: now) || !isSameRule ? nil : unpaid(open, of: one, after: paid.last?.due, now: now)
         // Its own id, not a new one: changed on two devices without a network, they are one.
         let newID = one.id.uuidString
         let isSamePrice = terms.estimated || paid.last?.row === touched || paid.last?.row.amount == terms.value
@@ -348,7 +349,7 @@ enum RepeatSwitch {
             for row in written { leave(row, asChargeOf: newID, isLast: row === written.last) }
             let amount = isSamePrice ? paid.last?.row.amount : nil
             return {
-                startPlan(from: one, rule: rule, amount: amount ?? terms.value, paid: paid.map(\.due), missing: settles, now: now)
+                startPlan(from: one, rule: rule, amount: amount ?? terms.value, paid: paid.map(\.due), own: own, missing: settles, now: now)
                 if settles != nil { logDue(in: context, now: now) }
             }
         }
@@ -414,13 +415,14 @@ enum RepeatSwitch {
         let found = charges(of: id, in: context, primary: primary, now: now)
         let paid = found.charges.compactMap { charge in charge.payment.map { (due: charge.due, row: found.rows[$0.index]) } }
             .sorted { $0.row.date < $1.row.date }
-        let newID = old.id.uuidString
+        let newID = old.id.uuidString, own = ownDays(of: id, in: found.rows)
         var written = paid.map(\.row)
         if !old.isCancelled(now: now), rule == old.current.repeatRule {
             let month = MonthNavigator.bounds(of: now).start, last = paid.last?.due ?? .distantPast
             let missing = found.charges.filter {
                 ($0.state == .ask([]) || $0.state == .next) && $0.due >= month && $0.due > last
                     && calendar.startOfDay(for: $0.due) <= now && Subscription.dueKey($0.due) < Subscription.dueKey(next)
+                    && !own.contains(Subscription.dueKey($0.due))
             }
             written += missing.map { writeDown(old, amount: $0.amount, currency: $0.currency, on: $0.due, in: context, now: now) }
         }
@@ -428,7 +430,7 @@ enum RepeatSwitch {
         // among the days that already came, the plan starts after it, or it would be written again.
         // One with a payment like it, still to answer, was already spent.
         let likely = found.charges.filter { $0.isAsk && !$0.isPending && $0.due <= now }
-        let settled = Set((paid.map(\.due) + likely.map(\.due)).map { Subscription.dueKey($0) }).union(skipped(old))
+        let settled = Set((paid.map(\.due) + likely.map(\.due)).map { Subscription.dueKey($0) }).union(skipped(old)).union(own)
         func isSettled(_ day: Date) -> Bool { settled.contains(Subscription.dueKey(day)) }
         let day = rule.kind == .months ? terms.day ?? calendar.component(.day, from: next) : nil
         let horizon = calendar.date(byAdding: .year, value: 3, to: max(next, now)) ?? next
@@ -482,13 +484,21 @@ enum RepeatSwitch {
         row.isRepeat = true
         row.repeatsMonthly = nil
         row.fixedOf = id
-        // One that says the day it was due on goes on saying it.
-        row.fixedID = isLast ? id : ChargeName(row.fixedID)?.id ?? UUID().uuidString
+        // One that says the day it was due on goes on saying it. The first one says whose it was: with an id of its
+        // own, and the other iPhone making it repeat again, iCloud mixed the two into a charge nobody asked for.
+        row.fixedID = isLast ? id : ChargeName(row.fixedID)?.id ?? RecurringExpenses.asCharge(row, of: id)
     }
 
     /// The one a series that stopped is known by: the same on every iPhone, or each would choose its own.
     private static func firstOne(_ rows: [Expense]) -> Expense? {
         rows.min { ($0.date, $0.fixedID ?? "") < ($1.date, $1.fixedID ?? "") }
+    }
+
+    /// The days that already have an expense of this very charge. Changed from every week to every month and back,
+    /// the one of a day could be taken for the payment of another, and that day was written down again (2026-12-26).
+    private static func ownDays(of id: UUID, in rows: [Expense]) -> Set<String> {
+        let id = id.uuidString
+        return Set(rows.filter { $0.fixedOf == id || $0.fixedID == id }.map { Subscription.dueKey(RecurringExpenses.named($0)?.due ?? $0.date) })
     }
 
     /// «Esta vez no se cobró», by day.
@@ -533,13 +543,13 @@ enum RepeatSwitch {
 
     /// Its next day not paid yet, as a fixed expense still to start. It takes its id, which its
     /// history already follows.
-    private static func startPlan(from one: Subscription, rule: RepeatRule, amount: Decimal, paid: [Date],
+    private static func startPlan(from one: Subscription, rule: RepeatRule, amount: Decimal, paid: [Date], own: Set<String>,
                                   missing: Date?, now: Date) {
         let terms = one.current
         let isSameRule = rule == terms.repeatRule
         let anchor = isSameRule ? terms.first : paid.last ?? terms.first
         let day = rule.kind == .months ? terms.day ?? Calendar.current.component(.day, from: anchor) : nil
-        let done = Set(paid.map { Subscription.dueKey($0) }).union(skipped(one))
+        let done = Set(paid.map { Subscription.dueKey($0) }).union(skipped(one)).union(own)
         let next = RecurringSchedule.upcoming(done.count + 1, rule: rule, anchor: anchor, day: day, now: now)
         let starts = [missing].compactMap { $0 } + [anchor].filter { $0 > now } + next
         if let first = starts.first(where: { !done.contains(Subscription.dueKey($0)) }) {

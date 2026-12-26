@@ -790,6 +790,9 @@ enum RecurringExpenses {
         private let ends: (id: String, said: Expense)?
         /// The day it was moved from, with the other iPhone's own still on it: that one is the charge.
         private let leftThere: [String]
+        /// Of two of one charge, the one that stays: if the other iPhone was taking that very one away, it comes back
+        /// from here (2026-12-26, with a backup restored on one and a repeat deleted on the other none was left).
+        private let stays: SetAside.Entry?
 
         init(_ picked: Expense, in context: ModelContext) {
             let other = twin(ofKept: picked, in: context)
@@ -809,6 +812,7 @@ enum RecurringExpenses {
             // own still on its day, no charge is deleted: one of two is.
             if only != nil, let due = from.first { only = leftThere.isEmpty ? due : nil }
             (charge, row) = (only, expense.fixedID)
+            stays = twins(of: mine, in: context).first.flatMap { one in RecurringExpenses.chargeID(one).map { SetAside.entry(one, charge: $0) } }
             let date = expense.date, isLast = (expense.repeatsMonthly == true || isStopped(expense)) && !hasTwin(expense, in: context)
             original = isLast ? expense.fixedID.map { ($0, date) } : nil
             ends = isLast && expense.repeatsMonthly == true ? expense.fixedID.flatMap { id in (try? Expense(backup: mine.backedUp)).map { (id, $0) } } : nil
@@ -822,6 +826,7 @@ enum RecurringExpenses {
             // Deleted is deleted: not kept aside either.
             SetAside.forget(charge: charge ?? original.map { AnsweredCharges.original($0.id) }, row: row)
             for one in leftThere { answer(one, row: nil, gone: false) }
+            if let stays { SetAside.add([stays]) }
             if let original { noteOriginal(original.id, at: original.date, gone: true) }
         }
     }
