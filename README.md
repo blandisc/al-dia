@@ -1,10 +1,10 @@
 <p align="center">English · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Al día app icon">
+  <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Spendiem app icon">
 </p>
 
-<h1 align="center">Al día.</h1>
+<h1 align="center">Spendiem.</h1>
 <p align="center"><strong>Know where your money goes.</strong></p>
 <p align="center">A spending journal for iPhone. No spreadsheet, no bank login.</p>
 <p align="center">iOS 26+ · SwiftUI · Spanish & English</p>
@@ -18,7 +18,7 @@
 
 ## Spend with clarity
 
-Al día answers a simple question: **how much can I spend today?** Set a monthly budget and it gives you one number for the day. The interface feels like a paper receipt: brass accents, dark surfaces, monospaced typography and native iOS controls.
+Spendiem answers a simple question: **how much can I spend today?** Set a monthly budget and it gives you one number for the day. The interface feels like a paper receipt: brass accents, dark surfaces, monospaced typography and native iOS controls.
 
 - **Today's allowance.** Understand what you can spend now, based on your budget, previous spending and remaining days.
 - **Charges, before they land.** Rent, subscriptions and anything else that repeats live in one list and on the calendar. With a monthly budget, what's still to come this month is set aside from today's allowance.
@@ -34,18 +34,18 @@ The in-app guide walks you through it, tap by tap. You set it up once.
 - **iOS 27.** The shortcut comes ready-made. Add it to Apple Shortcuts and create the automation that runs it with each Wallet notification, online purchases included.
 - **iOS 26.** Create an automation for contactless payments in Apple Shortcuts, and connect the amount and the merchant to **Log Expense**.
 
-Then pay as usual: Al día logs the expense on your iPhone.
+Then pay as usual: Spendiem logs the expense on your iPhone.
 
-Apple doesn't let apps create this automation for you. Al día doesn't connect to your bank, and some payments may not come through: add those yourself with **+**.
+Apple doesn't let apps create this automation for you. Spendiem doesn't connect to your bank, and some payments may not come through: add those yourself with **+**.
 
 ## How repeating charges work
 
 Turn on **Repeats** for an expense and choose how it is logged:
 
-- **On its own.** For rent, cash or transfers. Al día logs it on its date.
-- **When my payment arrives.** For cards in Wallet. Al día matches the payment to the charge, and asks when the match isn't clear.
+- **On its own.** For rent, cash or transfers. Spendiem logs it on its date.
+- **When my payment arrives.** For cards in Wallet. Spendiem matches the payment to the charge, and asks when the match isn't clear.
 
-Al día doesn't cancel subscriptions. **Stop repeating** only removes a charge from the app.
+Spendiem doesn't cancel subscriptions. **Stop repeating** only removes a charge from the app.
 
 ## Built with native Apple technologies
 
@@ -91,6 +91,6 @@ The entitlement override applies to the app and widget targets, which share the 
 | `docs/` | Product decisions, design and research |
 | `project.yml` | XcodeGen configuration |
 
-The product is called **Al día**. The repository and Xcode targets retain the internal name **Centavo**.
+The product is called **Spendiem**. The repository and Xcode targets retain the internal name `Centavo`.
 
 <p align="center"><sub>Built for everyday life.</sub></p>

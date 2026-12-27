@@ -1,6 +1,6 @@
 # Investigación: el atajo ya armado, dentro de la app (opción B)
 
-29 de octubre de 2026. El dueño eligió la opción B: que Al día traiga el atajo listo en vez de la guía de 8 pasos.
+29 de octubre de 2026. El dueño eligió la opción B: que Spendiem traiga el atajo listo en vez de la guía de 8 pasos.
 
 ## Lo que se confirmó
 
@@ -9,7 +9,7 @@
   - su campo «Notificación» se conecta a lo que entrega el disparador: `{Type: TriggerOutput, TriggerIdentifier: WFNotificationTrigger}`.
 - **La Mac firma atajos para cualquiera.** `shortcuts sign --mode anyone` devuelve un archivo AEA1 firmado por Apple en unos 5 segundos. Para eso Apple recibe una copia del atajo; el atajo no trae datos personales.
 - **Un atajo firmado se puede abrir para leerlo.** La llave pública está en el certificado que viene adentro; con ella, `aea decrypt` y `aa extract` sacan el `Shortcut.wflow`.
-- **El simulador necesitaba servicios apagados.** Con simslim, Atajos abre en negro y la acción de Al día sale como «Acción desconocida». Hay que apagar simslim mientras se prueba Atajos.
+- **El simulador necesitaba servicios apagados.** Con simslim, Atajos abre en negro y la acción de Spendiem sale como «Acción desconocida». Hay que apagar simslim mientras se prueba Atajos.
 
 ## Lo que dicen las fuentes y falta probar
 

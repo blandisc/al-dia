@@ -19,7 +19,7 @@
 6. **Copy en es-MX**, sin suponer género. **Un botón dice qué hace, con su objeto** (X1-B, 2026-11-20): nunca «Aceptar», «OK», «Omitir», ni «Siguiente» o «Continuar» solos («Ver el siguiente paso», «Ir al comercio», «Siguiente cuenta», «Ahora no», «Entendido, cerrar»). **En una pregunta, los dos botones dicen qué hacen**: «Conservar…» o «Ahora no», no «Cancelar» (CT-4); solo una alerta que pide escribir algo (una contraseña, una frase) lleva «Cancelar». Identificadores de accesibilidad en español (`"hoja-guardar"`).
 7. **Minimalismo.** Antes de agregar una pantalla, pregunta si cabe en una que ya existe.
 8. **Mayúsculas solo en etiquetas chicas** (X2-A, 2026-11-20): encabezados, llaves, nombres de fila, el título de la barra. Nunca en un botón ni en una frase: el botón va como se escribe.
-9. **Un ícono, una idea** (CT-5): un símbolo nombra una sola acción en toda la app. «Exportar» ↑ (`square.and.arrow.up`), «Importar» (`tray.and.arrow.down`), «Guardar una copia» (`externaldrive`), «Agregar» +, «Hacer corte» (`checklist`). `repeat` es «Cobros», lo que se repite; «lo anota Al día en su día» es `calendar.badge.clock`. Antes de usar un símbolo, búscalo: si ya dice otra cosa, elige otro.
+9. **Un ícono, una idea** (CT-5): un símbolo nombra una sola acción en toda la app. «Exportar» ↑ (`square.and.arrow.up`), «Importar» (`tray.and.arrow.down`), «Guardar una copia» (`externaldrive`), «Agregar» +, «Hacer corte» (`checklist`). `repeat` es «Cobros», lo que se repite; «lo anota Spendiem en su día» es `calendar.badge.clock`. Antes de usar un símbolo, búscalo: si ya dice otra cosa, elige otro.
 
 ---
 
@@ -162,7 +162,7 @@ Más tokens de gráficas por zona en `Theme/Tokens+Home.swift`, `Tokens+Editor.s
 | `PrimaryButtonLabel` | Etiqueta de la acción principal a todo lo ancho | `PrimaryButtonLabel("Configurar ahora", systemImage: "wallet.pass")` |
 | `SecondaryButton` | La alternativa callada («Después») | `SecondaryButton("Después") { … }` |
 | `.buttonStyle(.tapTarget)` | Botón callado de una palabra o un símbolo («Listo», «Quitar», «Sin cambio», ✕): 44 pt de toque aunque se vea chico | `Button("Listo", action: done).buttonStyle(.tapTarget)` |
-| `Signature` | La firma de una barra de navegación («al día.», «mi dinero.»); deja de crecer donde dejan de crecer los botones de la barra | `Signature("al día", spoken: "Al día")` |
+| `Signature` | La firma de una barra de navegación («spendiem.», «mi dinero.»); deja de crecer donde dejan de crecer los botones de la barra | `Signature("spendiem", spoken: "Spendiem")` |
 | `TicketMenuPicker` | **Todo** selector de menú dentro de un formulario: el valor va en la letra del ticket y en latón, y todo el renglón abre el menú. Nunca `Picker` con `.pickerStyle(.menu)` (el lint lo revisa). Fechas y segmentados siguen siendo del sistema | `TicketMenuPicker("Motivo", selection: $reason, value: reason.title) { ForEach(UncountedReason.allCases) { Text($0.title).tag($0) } }` |
 | `.keyboardBar { … }` | **La única** barra sobre el teclado: a todo lo ancho, con fondo, pegada al teclado, con «Ocultar teclado» a la derecha. Nunca `ToolbarItemGroup(placement: .keyboard)` (el lint lo revisa). `tracksKeyboard(_:)` avisa para apartar otra barra de abajo | `.keyboardBar { Button("Sin cambio") { keep() }; Button("Siguiente") { next() } }` |
 | `WarningText` | Lo que avisa: triángulo en latón delante y texto en `ink`. `WarningText.inline(_:)` dentro de un renglón | `WarningText("Falta el tipo de cambio de EUR.")` |

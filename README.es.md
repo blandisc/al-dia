@@ -1,10 +1,10 @@
 <p align="center"><a href="README.md">English</a> · Español</p>
 
 <p align="center">
-  <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Ícono de Al día">
+  <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Ícono de Spendiem">
 </p>
 
-<h1 align="center">Al día.</h1>
+<h1 align="center">Spendiem.</h1>
 <p align="center"><strong>Sabe en qué se va tu dinero.</strong></p>
 <p align="center">Un diario de gastos para iPhone. Sin hojas de cálculo y sin la clave de tu banco.</p>
 <p align="center">iOS 26 o posterior · SwiftUI · Español e inglés</p>
@@ -18,7 +18,7 @@
 
 ## Gasta con claridad
 
-Al día contesta una pregunta: **¿cuánto puedo gastar hoy?** Pones tu presupuesto del mes y te da una sola cifra para el día. Se ve como un ticket de papel: fondo oscuro, detalles en latón, letra de máquina y los controles de siempre del iPhone.
+Spendiem contesta una pregunta: **¿cuánto puedo gastar hoy?** Pones tu presupuesto del mes y te da una sola cifra para el día. Se ve como un ticket de papel: fondo oscuro, detalles en latón, letra de máquina y los controles de siempre del iPhone.
 
 - **Hoy puedes gastar.** La cifra sale de tu presupuesto, lo que ya gastaste y los días que faltan.
 - **Los cobros, antes de que lleguen.** La renta, las suscripciones y todo lo que se repite viven en una sola lista y en el calendario. Si tienes un presupuesto del mes, lo que falta por cobrarse ya está apartado de lo que puedes gastar hoy.
@@ -34,18 +34,18 @@ La guía de la app te lleva toque por toque. Se hace una sola vez.
 - **iOS 27.** El atajo ya viene armado. Agrégalo a Atajos y crea la automatización que lo corre con cada notificación de Wallet, también en compras en línea.
 - **iOS 26.** Crea en Atajos una automatización para los pagos sin contacto y conecta el importe y el comercio con **Registrar gasto**.
 
-Después paga como siempre: Al día anota el gasto en tu iPhone.
+Después paga como siempre: Spendiem anota el gasto en tu iPhone.
 
-Apple no deja que una app cree esta automatización por ti. Al día no se conecta a tu banco, y algún pago puede no llegar: ese lo anotas tú con **+**.
+Apple no deja que una app cree esta automatización por ti. Spendiem no se conecta a tu banco, y algún pago puede no llegar: ese lo anotas tú con **+**.
 
 ## Cómo funcionan los cobros
 
 Prende **Se repite** en un gasto y dile cómo se anota:
 
-- **Solo.** Para la renta, el efectivo o las transferencias. Al día lo anota en su fecha.
-- **Cuando llegue mi pago.** Para tarjetas en Wallet. Al día reconoce el pago y, si no está claro, te pregunta.
+- **Solo.** Para la renta, el efectivo o las transferencias. Spendiem lo anota en su fecha.
+- **Cuando llegue mi pago.** Para tarjetas en Wallet. Spendiem reconoce el pago y, si no está claro, te pregunta.
 
-Al día no cancela suscripciones. **Dejar de repetir** solo quita el cobro de la app.
+Spendiem no cancela suscripciones. **Dejar de repetir** solo quita el cobro de la app.
 
 ## Hecha con tecnología de Apple
 
@@ -91,6 +91,6 @@ Ese cambio de permisos aplica a la app y al widget, que comparten el llavero. La
 | `docs/` | Decisiones de producto, diseño e investigación |
 | `project.yml` | Configuración de XcodeGen |
 
-El producto se llama **Al día**. El repositorio y el proyecto de Xcode conservan su nombre interno, **Centavo**.
+El producto se llama **Spendiem**. El repositorio y el proyecto de Xcode conservan su nombre interno, `Centavo`.
 
 <p align="center"><sub>Hecha para todos los días.</sub></p>

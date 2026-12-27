@@ -1,4 +1,4 @@
-# Análisis UX, UI y técnico de «Al día» (2026-10-29)
+# Análisis UX, UI y técnico de «Spendiem» (2026-10-29)
 
 Hecho a pedido del dueño: revisión a fondo de la app (pantallas, widgets y código), y un onboarding y una guía del atajo nuevos. Lo construido va en el mismo PR; lo demás queda como propuesta, en orden de prioridad. Cada propuesta dice si toca una decisión aprobada (DECISIONS.md): esas no se hacen sin el OK del dueño.
 
@@ -7,18 +7,18 @@ Hecho a pedido del dueño: revisión a fondo de la app (pantallas, widgets y có
 ### Bienvenida nueva (4 páginas en vez de 5)
 Buenas prácticas que sigue: **mostrar antes de pedir** (la primera pantalla es una demostración viva, no una lista), **una sola acción principal por pantalla** (botón ancho «Empezar»/«Continuar» abajo, al alcance del pulgar), **progreso visible** (puntitos y «Paso X de 4»), **todo se puede omitir y nada se pierde**, **respuesta inmediata a cada toque** (la cifra del día cambia al teclear) y **atajos de un toque** (montos y gastos fijos sugeridos).
 
-1. **Al día**: un ticket animado. Llega un aviso de Wallet («Café del Sol · $65.00»), se dobla en la lista como renglón nuevo y «Hoy puedes gastar» baja con la cifra rodando y una vibración ligera. Se repite con tres pagos. Debajo, tres frases cortas.
+1. **Spendiem**: un ticket animado. Llega un aviso de Wallet («Café del Sol · $65.00»), se dobla en la lista como renglón nuevo y «Hoy puedes gastar» baja con la cifra rodando y una vibración ligera. Se repite con tres pagos. Debajo, tres frases cortas.
 2. **Tu mes**: moneda (selector MXN | USD | EUR, el mismo de la hoja de gasto) y presupuesto en una sola página. Montos de un toque (5, 8, 12, 20 mil; o 1, 2, 3, 5 mil en dólares y euros). Dentro de la tarjeta del monto, «Al día: $290» responde a cada tecla, y queda visible con el teclado abierto.
 3. **Gastos fijos**: sugerencias de un toque (Renta, Luz, Internet, Celular, Netflix, Spotify, Gimnasio, Agua) que llenan el nombre y piden el monto. Cada fijo entra con animación, se puede quitar con ⓧ, y la tarjeta dice cuánto queda al día después de los fijos.
-4. **Conecta Wallet**: la cadena «Pagas → Atajos avisa → Al día lo anota» se enciende nodo por nodo. Luego «Configurar ahora» o «Después».
+4. **Conecta Wallet**: la cadena «Pagas → Atajos avisa → Spendiem lo anota» se enciende nodo por nodo. Luego «Configurar ahora» o «Después».
 
 Cada bloque sube y aparece después del de arriba. Con «Reducir movimiento» todo queda quieto y completo.
 
 ### Guía flotante (picture in picture) para configurar el atajo
-- **El problema:** la guía vive en Al día y el trabajo se hace en Atajos, así que hay que ir y venir entre apps a cada paso.
+- **El problema:** la guía vive en Spendiem y el trabajo se hace en Atajos, así que hay que ir y venir entre apps a cada paso.
 - **La solución:** «Abrir Atajos» hace flotar una ventanita sobre Atajos, como un video de YouTube en picture in picture. Muestra la captura real del paso, con el aro latón donde hay que tocar y la frase de qué hacer.
   - Los botones ⏪ ⏩ de la ventanita pasan al toque anterior o siguiente. ▶︎ avanza solo, cada 8 segundos.
-  - Al regresar a Al día, la guía está en el paso donde iba la persona.
+  - Al regresar a Spendiem, la guía está en el paso donde iba la persona.
   - Cuando llega el primer pago, la ventanita se cierra y la guía lo celebra con la palomita y una vibración de éxito.
 - **No es un video grabado.** Cada imagen se dibuja en el momento con las mismas capturas que ya usa la guía. Así se resuelven las tres razones por las que se descartó el video el 2026-10-15:
   - no hay que grabar nada;
@@ -48,7 +48,7 @@ Leyenda: esfuerzo **S** = horas · **M** = 1 o 2 días. **⚠︎** = toca una de
 4. **Textos rotos.**
    - Tarjetas y categorías dice «Toca una para borrarla», pero tocar la edita.
    - «Dejar de repetir cada mes» quedó viejo: ya hay fijos semanales.
-   - «Sugerida por Al día con tus gastos de ejemplo» no se entiende.
+   - «Sugerida por Spendiem con tus gastos de ejemplo» no se entiende.
    - El mes de abajo sale en el idioma del teléfono y los días en es-MX. (S)
 5. **Accesibilidad.**
    - VoiceOver lee la cifra principal sin «Hoy puedes gastar».
@@ -75,7 +75,7 @@ Leyenda: esfuerzo **S** = horas · **M** = 1 o 2 días. **⚠︎** = toca una de
 ### Widgets
 - **El «+» solo existe en el mediano.** Propuesta: que el pequeño abra «Anotar gasto» al tocar la esquina. (S)
 - **Un widget sin datos dice «Sin presupuesto».** Eso pasa si la app nunca se abrió o con la cuenta gratuita sin App Group, y confunde.
-  - Estado propio: «Abre Al día una vez».
+  - Estado propio: «Abre Spendiem una vez».
   - «Actualizado hace 2 días» cuando pasen más de 24 h. (S)
 - **StandBy:** comprobar que el latón se lea en el modo nocturno rojo. (S)
 

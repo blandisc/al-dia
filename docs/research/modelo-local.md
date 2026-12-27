@@ -1,4 +1,4 @@
-# Spike: un modelo de lenguaje local en Al día
+# Spike: un modelo de lenguaje local en Spendiem
 
 Octubre 2026. Investigación de escritorio sobre el framework **Foundation Models** de Apple (iOS 26 y 27) y lectura completa del código. Sin prueba en un iPhone: lo que depende del modelo real (precisión, latencia, límites en segundo plano) está marcado y se mide en la fase 0.
 
@@ -28,7 +28,7 @@ Hoy, un comercio que no está en el catálogo y que nunca categorizaste («TAQ E
 
 ## 2. La plataforma (lo que confirma Apple)
 
-| Hecho | Consecuencia para Al día |
+| Hecho | Consecuencia para Spendiem |
 |---|---|
 | **Foundation Models** da acceso al modelo on-device de Apple Intelligence: `SystemLanguageModel`, `LanguageModelSession`, `@Generable`/`@Guide` (salida estructurada garantizada), `Tool` (herramientas que el modelo llama). Desde **iOS 26**. ([docs](https://developer.apple.com/documentation/foundationmodels)) | El proyecto apunta a iOS 18: todo va detrás de `if #available(iOS 26, *)` y `#if canImport(FoundationModels)`. |
 | Necesita un **dispositivo compatible con Apple Intelligence** y la región e idioma soportados. `model.availability` dice `.deviceNotEligible`, `.appleIntelligenceNotEnabled` o `.modelNotReady` (descargando). ([SystemLanguageModel](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)) | Sin modelo, la función no aparece y no hay ningún mensaje de «actualiza tu iPhone». La app sigue como hoy. |

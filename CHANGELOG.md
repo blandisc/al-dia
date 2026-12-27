@@ -4,18 +4,18 @@
 ### Added
 - **«Se repite» en la hoja del gasto, a la vista.** Dices cada cuándo y cómo se anota: cuando llegue tu pago de Wallet, o solo. Una línea te enseña los próximos cobros.
 - **Una sola lista, «Cobros»,** en vez de «Gastos fijos» y suscripciones por separado. Cada uno dice «Se anota solo» o «Espera tu pago»; lo que ya tenías se queda como estaba. Al editar uno que espera, también puedes pedir que se anote solo.
-- Si un cobro se anotó solo y también llegó de Wallet, Al día pregunta si es el mismo pago.
+- Si un cobro se anotó solo y también llegó de Wallet, Spendiem pregunta si es el mismo pago.
 - **Cobros en el Calendario de «Hoy».** Cada cobro se ve en su día con su ícono: lo que viene, en color; lo ya pagado, con una palomita; y con «?» lo que hay que revisar. Toca el día para ver qué se cobra y cuánto.
 - Debajo, «Cobros que vienen» con el total de cada moneda. Las flechas del mes llegan hasta un año adelante.
-- Si un pago se repite, Al día ofrece juntarlo como un cobro. Nada se junta sin tu «Juntar», y tus gastos no cambian.
-- Si un cobro no está claro, Al día pregunta: fue este pago, falta anotarlo, todavía no llega o esta vez no se cobró.
+- Si un pago se repite, Spendiem ofrece juntarlo como un cobro. Nada se junta sin tu «Juntar», y tus gastos no cambian.
+- Si un cobro no está claro, Spendiem pregunta: fue este pago, falta anotarlo, todavía no llega o esta vez no se cobró.
 - Lo que falta por cobrarse en el mes se aparta de «Hoy puedes gastar», una sola vez por cobro. La sección de cobros y «ver cuenta» dicen cuánto, y Siri también.
 
 ### Removed
 - «Dilo en una frase» ya no está al anotar un gasto. Decirle un gasto a Siri o a Atajos («Anotar en una frase») sigue igual.
 
 ### Fixed
-- **El lugar de cada gasto:** si falta el permiso de ubicación, Al día lo pide al abrirse y lo dice; «Guardar dónde pagas» ya no se ve encendido sin funcionar. También acepta una ubicación menos exacta en vez de quedarse sin ninguna. Los que ya estaban sin lugar se quedan así: no se inventa ninguno.
+- **El lugar de cada gasto:** si falta el permiso de ubicación, Spendiem lo pide al abrirse y lo dice; «Guardar dónde pagas» ya no se ve encendido sin funcionar. También acepta una ubicación menos exacta en vez de quedarse sin ninguna. Los que ya estaban sin lugar se quedan así: no se inventa ninguno.
 - Al elegir el comercio en «Nuevo gasto», el monto vuelve a verse completo: antes se quedaba a medias o borroso detrás del título.
 - En iPhone chicos, los nombres de las categorías se leen completos sobre el teclado.
 - En la bienvenida, el aviso de ejemplo ya no se queda encima del título al avanzar rápido.
@@ -38,26 +38,26 @@
 - Al cambiar de mes, las categorías ya no se enciman unas con otras, y al abrir «Nuevo gasto» ya no cambian de lugar mientras sube la hoja.
 - En la bienvenida, el botón, los textos y las cifras cambian sin encimarse, y cada pago del ejemplo aparece cuando ya tiene su lugar. En un iPhone chico, las cantidades sugeridas ya no quedan cortadas detrás del botón.
 - Las hojas (gasto, respaldo, gastos fijos, comercio recordado) abren y cierran sus renglones sin saltos.
-- La acción «Registrar gasto» se describe en Atajos como «Guarda un pago de Wallet en Al día», sin nombrar a Apple: la App Store rechaza la versión por eso.
+- La acción «Registrar gasto» se describe en Atajos como «Guarda un pago de Wallet en Spendiem», sin nombrar a Apple: la App Store rechaza la versión por eso.
 - Si iCloud todavía está bajando tus gastos, restaurar un respaldo avisa antes: en ese momento podían quedar repetidos.
 - Revisión de estabilidad antes de TestFlight: un folio o tarjeta tapada ya no se toma como monto; «2 mil» dicho a Siri son 2000; un pago de $0 queda pendiente en «Hoy»; un gasto fijo semanal o quincenal no se anota dos veces tras un cambio de horario; tocar dos veces «Guardar» no duplica; deslizar para borrar ya no brinca; buscar «$300» encuentra; el widget estrena el mes a medianoche y se actualiza con lo que llega de iCloud.
 - Al teclear muy rápido un monto, ya no se pierden dígitos: las comas de los miles se ponen cuando descansas.
 - Al subir el teclado en una hoja, o al bajar por tus gastos en el iPhone Duo abierto, ya no aparece una franja gris encima.
 - En el iPhone Duo, tocar una categoría ya no recorre las demás.
-- Al abrir la búsqueda ya no aparece una pantalla negra con otra letra: se ve como el resto de Al día. Y detrás de lo que dice la barra de «Guardar» ya no se transparenta el formulario.
+- Al abrir la búsqueda ya no aparece una pantalla negra con otra letra: se ve como el resto de Spendiem. Y detrás de lo que dice la barra de «Guardar» ya no se transparenta el formulario.
 - Los datos de un gasto que no caben en un renglón («No cuenta · Transporte», «Banco morado») bajan completos, sin dejar un punto colgando; igual en la barra de «Guardar».
 - «En qué se va», en mosaico: un bloque mediano muestra también su monto, no solo el nombre. En Ajustes, la moneda principal cabe en un renglón («🇲🇽 MXN»).
 - iPhone Duo e iPhone chicos: al escribir el presupuesto en la bienvenida, la página sube para que las cantidades de un toque queden sobre el teclado; en «Cómo funciona» el aviso del pago ya no tapa la cifra.
 - iPhone SE: «+ Nueva» ya no se parte letra por letra en la hoja del gasto, y en la bienvenida el teclado no tapa las cantidades ni la barra corta el dibujo del pago.
 - Bienvenida: los textos piden tocar los botones que de verdad están («Ver el siguiente paso», «Ahora no»); antes nombraban «Continuar» y «Después», que ya no existen.
-- Borrar un gasto mientras Al día todavía buscaba dónde pagaste ya no puede cerrar la app.
+- Borrar un gasto mientras Spendiem todavía buscaba dónde pagaste ya no puede cerrar la app.
 - «Tu presupuesto»: con la letra más grande, las cifras del dibujo de la semana ya no salen cortadas («$1…»).
 - iPhone Duo: el «+» lleva su nombre completo cuando la barra se acomoda al costado.
 - La app y sus widgets declaran ante Apple todo lo que consultan del iPhone (el espacio libre, sus propios ajustes), requisito para subir a TestFlight.
 - Un pago de Wallet con el importe vacío ya no se pierde: queda pendiente en «Hoy» con su comercio y su tarjeta.
 - Los reembolsos en pasado («Reembolsado», «Te devolvieron», «Refunded») restan en vez de sumar como compra, y el comercio sale limpio.
 - Un respaldo con una cifra dañada se avisa como dañado en vez de restaurar otro monto.
-- La pantalla «Al día no pudo abrir tus gastos» dice «Intentar otra vez», igual que el aviso de error.
+- La pantalla «Spendiem no pudo abrir tus gastos» dice «Intentar otra vez», igual que el aviso de error.
 - Un aviso de «Compra devuelta» ya no guarda esa frase como la tarjeta.
 - Bienvenida: saltar un paso dice siempre «Ahora no» (antes, abajo decía «Después»).
 - En «A dónde se va» el nombre largo de una categoría ocupa dos líneas en vez de cortarse con letra grande; en Fijos, «Ya cobrado» y «Por venir» se apilan con letra muy grande.
@@ -73,7 +73,7 @@
 - El calendario pinta de rojo los días que pasaron tu tope, igual que el boleto, y dice cuándo un día fue de «Devolución».
 - El monto vacío lleva su signo de pesos y queda centrado. Al cerrar un gasto sin guardar, la pregunta habla de ese gasto.
 - Bienvenida nueva: el mismo boleto de «Hoy» te acompaña de principio a fin. Ves llegar un pago de Wallet y bajar tu cifra, escribes tu presupuesto y se reparte en el mes, agregas tus fijos de uno en uno y cada uno cae en su día. Al terminar, la bienvenida se convierte en «Hoy».
-- La bienvenida aclara lo que más se pregunta: que el presupuesto incluye la renta, de dónde sale la cifra, que Al día no entra a tu banco y que el efectivo se anota con «+».
+- La bienvenida aclara lo que más se pregunta: que el presupuesto incluye la renta, de dónde sale la cifra, que Spendiem no entra a tu banco y que el efectivo se anota con «+».
 - «Cómo funciona» son cuatro historias con las piezas reales de la app. La del respaldo muestra cómo sale una copia que solo se abre con tu contraseña.
 - Los ejemplos usan nombres genéricos («Tienda», «Taxi», «Banco azul»), sin marcas.
 - Hoy: una frase explica la cifra, los bloques respiran igual, el boleto es más limpio y se cambia a «Calendario» por su nombre. Las tres categorías más grandes llevan su porcentaje y el banco va del color de su tarjeta. El aviso de Wallet solo sale si algo falla.
@@ -85,8 +85,8 @@
 - «Mi dinero» sale de la app por ahora. Si la usaste, tus datos se conservan y siguen en tu respaldo.
 ### Changed
 - Hoja del gasto: las categorías ya no se reacomodan al tocar una; solo cambia cuál está marcada, y el orden es el mismo de un gasto a otro durante el día. «No cuenta» queda a la vista, debajo de la forma de pago (ya no dentro de «Más detalles»), y bajo «Fecha» hay «Ayer» y «Hoy» a un toque.
-- Respaldo: con iCloud ya no hay que elegir carpeta; se guarda solo en iCloud Drive › Al día. En un iPhone nuevo, «Restaurar respaldo» (o «¿Ya usabas Al día?» en la bienvenida) abre directo el más reciente; «Elegir otro respaldo» deja escoger uno anterior. Quien ya eligió una carpeta la conserva.
-- El nombre bajo el ícono vuelve a decir «Al día» (en español aparecía «CFBundleDisplayName»); los permisos de Face ID y ubicación también vuelven a leerse en español.
+- Respaldo: con iCloud ya no hay que elegir carpeta; se guarda solo en iCloud Drive › Spendiem. En un iPhone nuevo, «Restaurar respaldo» (o «¿Ya usabas Spendiem?» en la bienvenida) abre directo el más reciente; «Elegir otro respaldo» deja escoger uno anterior. Quien ya eligió una carpeta la conserva.
+- El nombre bajo el ícono vuelve a decir «Spendiem» (en español aparecía «CFBundleDisplayName»); los permisos de Face ID y ubicación también vuelven a leerse en español.
 - Editar gasto: «Tipo» es solo «Gasto» o «Devolución», y debajo un interruptor «No cuenta». Ya no se pregunta el motivo.
 - «Llegó de Wallet» y el texto que mandó Wallet van en un solo párrafo que llena el renglón, sin saltos de línea a la mitad; igual en los pagos pendientes.
 - La nota del mes de un cargo que se repite dice cuánto suma en un año («Spotify se cobra cada mes: $129.00, unos $1,548.00 al año.») en vez de pedirte marcarlo como fijo.
@@ -137,15 +137,15 @@
 - En inglés, Siri y VoiceOver dicen las otras monedas por su nombre («24.99 US dollars») y escriben la cifra como la app, sin importar la región; el widget mediano dice cada categoría con el nombre de la moneda.
 - Siri, al borrar un gasto de un día anterior, dice «del viernes…» en lugar de «de el viernes…»; «Deshacer» ya no dice «Sin comercio» en inglés.
 - Inglés más claro en el boleto y la bienvenida: «fixed expenses» en lugar de «fixed» suelto.
-- La ventanita de la guía de Wallet ahora avisa en el paso «Crear nuevo atajo» que no toques Al día en la lista de apps.
-- Si cierras la guía de Wallet a medio camino (o iOS cierra Al día mientras estás en Atajos), al volver te deja en el paso en que ibas.
+- La ventanita de la guía de Wallet ahora avisa en el paso «Crear nuevo atajo» que no toques Spendiem en la lista de apps.
+- Si cierras la guía de Wallet a medio camino (o iOS cierra Spendiem mientras estás en Atajos), al volver te deja en el paso en que ibas.
 - En inglés, la ventanita de la guía avisa cuando la captura es de un iPhone en español, y el atajo armado dice su nombre exacto.
 - «Cómo funciona» ya no cambia de historia sola si la estabas sosteniendo y abriste el Centro de control o entró una llamada.
 - **Gasto a medias:** si iOS cierra la app con «Nuevo gasto» a medio llenar, al volver se abre con lo que habías escrito; «Guardar» o «Descartar» lo borran.
 - **«No uso Wallet»:** desde el aviso de Wallet en «Hoy» y en la pantalla vacía puedes dejar de ver que te pidan conectarlo; se vuelve a encender en «··· › Ajustes».
 - **Saltar de mes:** mantén presionado «‹» para elegir cualquier mes desde el primero con gastos.
 - **Fijos del día 31:** se describen como «el último día del mes», que es cuando se cobran en los meses más cortos.
-- **Bienvenida:** «¿Ya usabas Al día? Restaurar un respaldo» lleva directo a restaurar sin crear presupuesto ni fijos.
+- **Bienvenida:** «¿Ya usabas Spendiem? Restaurar un respaldo» lleva directo a restaurar sin crear presupuesto ni fijos.
 - **La guía de Atajos en inglés:** con el iPhone en inglés, la guía usa capturas de Atajos en inglés cuando están; si falta alguna, la de español.
 - **Siri en inglés:** decir «dollars» guarda el gasto en dólares; Siri y VoiceOver dicen los montos con su moneda («89.00 Mexican pesos»); en español todo sigue igual.
 - **Pagos pendientes:** un cobro de Wallet cuya cifra no se leyó, o uno que no se pudo guardar, ya no desaparece a los 30 días ni al juntarse más de 20; solo lo quitas tú.
@@ -161,7 +161,7 @@
 - **iPhone chicos (SE, mini):** la guía de Wallet muestra los pasos escritos antes del dibujo de Atajos, sin desplazar.
 - **Guía:** «Conecta el importe» y «Conecta el comercio» ya no dejan un hueco vacío, y el emblema se alinea con el título.
 - **Bienvenida:** si una página sigue debajo de «Continuar», la barra de desplazamiento y una línea fina lo indican.
-- **Al día también en inglés:** un iPhone en inglés ve la app, Siri, los widgets y la guía en inglés; en español todo sigue igual.
+- **Spendiem también en inglés:** un iPhone en inglés ve la app, Siri, los widgets y la guía en inglés; en español todo sigue igual.
 - **La búsqueda y el «+» van juntos abajo,** en la barra del sistema; el «+» ya no tapa el campo de búsqueda en iPhones chicos.
 - **Siri con día:** si «Anotar en una frase» no puede guardar «230 de tacos el 30», el pendiente en «Hoy» se anota en el día que dijiste.
 - **CSV con tabuladores:** los montos con coma decimal («89,50») se leen bien, y un «1.234» dudoso ya no se adivina.
@@ -209,7 +209,7 @@
 - **VoiceOver:** «Anotar gasto» desde la firma de arriba; el mes se anuncia al cambiarlo; «Llevas $X de $Y» se lee de una vez; el doble toque en el boleto ya no elige un día al azar; «Deshacer» se anuncia ya cerrada la hoja.
 - **Detalles:** cerrar la búsqueda ya no repite la entrada del boleto; la ficha del día aparece con suavidad; la sugerencia de moneda dice «La mayoría de tus pagos»; el «+» deja la lista difuminada detrás.
 - **Primer pago:** la tarjeta «Llegó tu primer pago solo» ya aparece en «Hoy» cuando la automatización anota tu primer pago de Wallet.
-- **Siri:** si Al día no pudo abrir tus gastos un momento, «Anotar gasto», «Cuánto llevo» y las demás acciones lo vuelven a intentar en lugar de seguir fallando hasta cerrar la app.
+- **Siri:** si Spendiem no pudo abrir tus gastos un momento, «Anotar gasto», «Cuánto llevo» y las demás acciones lo vuelven a intentar en lugar de seguir fallando hasta cerrar la app.
 - **Siri:** un gasto dictado que no se pudo guardar queda pendiente en «Hoy» y Siri lo dice en español, en vez de un error técnico.
 - **Captura:** un importe de Wallet con cifras que no se pueden leer queda pendiente con su comercio y su tarjeta, y el aviso ya no te manda a cambiar «Importe» en Atajos.
 - **Captura:** si conectaste el pago completo, el aviso dice solo el monto («Anotado: MXN 300.00 en ALL 2 GO») y no repite el comercio.
@@ -264,7 +264,7 @@
 - **«Lo que recuerdo»** en «Más › Pagos y categorías»: cómo se anota cada comercio («Lo que llega como… → Se anota como Tacos Pepe · Comida»), para cambiarlo u olvidarlo.
 - **Al corregir un gasto, «Cambiar también los otros N gastos»** aplica el cambio a los anteriores del mismo comercio, sin tocar los que tienen otra categoría puesta por ti.
 - **Pagos que no se pierden:** si un pago de Wallet no se pudo leer o no se pudo guardar, «Hoy» lo dice («2 pagos no se pudieron leer») y se queda ahí hasta que lo anotes (la hoja abre ya llena) o lo descartes. También se ve en la pantalla vacía.
-- **«Al día no pudo abrir tus gastos»** dice si es por falta de espacio y tiene «Intentar de nuevo» y «Guardar una copia de mis datos».
+- **«Spendiem no pudo abrir tus gastos»** dice si es por falta de espacio y tiene «Intentar de nuevo» y «Guardar una copia de mis datos».
 - **«Respaldo» muestra las copias «antes de restaurar»** que habían quedado dentro de la app, para restaurarlas, guardarlas en Archivos o borrarlas. Al restaurar en un iPhone sin respaldo configurado, «Seguir respaldando aquí» lo deja listo.
 ### Changed
 - **Si fijas tu presupuesto a mitad de mes, «Hoy puedes gastar» cuenta desde ese día:** los días anteriores ya no aparecen como dinero que sobró ni como días en que te pasaste. La cuenta lo dice: «Tu presupuesto cuenta desde el 14 nov.»
@@ -276,7 +276,7 @@
 ### Fixed
 - **Renombrar un comercio ya no pierde su categoría.**
 ### Changed
-- **«¿Descartar cambios?»:** al tocar «Cancelar» o deslizar hacia abajo una hoja con algo escrito (un gasto, un gasto fijo, una categoría, el presupuesto, una cuenta o un ingreso), Al día pregunta antes de perderlo.
+- **«¿Descartar cambios?»:** al tocar «Cancelar» o deslizar hacia abajo una hoja con algo escrito (un gasto, un gasto fijo, una categoría, el presupuesto, una cuenta o un ingreso), Spendiem pregunta antes de perderlo.
 - **Borrar, quitar, archivar o dejar de repetir se pregunta siempre igual:** la misma hoja que sube desde abajo, con el nombre de lo que se va y «Conservar».
 - **Al borrar una forma de pago o una categoría que todavía tiene gastos,** la confirmación dice cuántos son y que seguirá en la lista.
 - **«Guardar» abajo en «Mi dinero»:** en «Cuenta» e «Ingreso» va abajo, junto a un resumen de lo que se guarda o de lo que falta.
@@ -284,13 +284,13 @@
 - **Los saldos de «Mi dinero» ponen las comas de los miles** mientras escribes, también en el corte.
 - **En el corte, «3 sin revisar» se toca** y te lleva al siguiente renglón pendiente.
 - **Con presupuesto y sin gastos todavía,** «Hoy» muestra el boleto del mes («Cada día del mes») en lugar de la barra de antes: el día 1 se ve igual que cualquier otro.
-- **Respaldo guardado «aparte»:** si tu último respaldo se guardó aparte porque este iPhone tiene menos que el de la carpeta, Al día lo dice (en «Respaldo diario» y en «Hoy») y explica por qué. «Este iPhone es el bueno» hace que el respaldo de cada día vuelva a salir de aquí; el archivo que reemplaza se conserva con otro nombre. De los «aparte» solo se guardan los 5 más nuevos.
-- **Al día funciona desde iOS 26.**
+- **Respaldo guardado «aparte»:** si tu último respaldo se guardó aparte porque este iPhone tiene menos que el de la carpeta, Spendiem lo dice (en «Respaldo diario» y en «Hoy») y explica por qué. «Este iPhone es el bueno» hace que el respaldo de cada día vuelva a salir de aquí; el archivo que reemplaza se conserva con otro nombre. De los «aparte» solo se guardan los 5 más nuevos.
+- **Spendiem funciona desde iOS 26.**
 ### Fixed
 - **En un iPhone que escribe los decimales con coma** (España, Argentina, Alemania…), al editar un gasto o el presupuesto el monto ya no se ve cien veces mayor.
 - **Gastos fijos:** un fijo ya no se salta un cobro porque otro igual, ya detenido, tenía uno ese mismo mes.
 ### Fixed
-- **Con la letra más grande, la fecha y el número de pagos ya no se cortan** arriba de «Hoy»: cada uno va en su renglón. «al día.» y «mi dinero.» también se leen completos.
+- **Con la letra más grande, la fecha y el número de pagos ya no se cortan** arriba de «Hoy»: cada uno va en su renglón. «spendiem.» y «mi dinero.» también se leen completos.
 - **Botones chicos más fáciles de tocar:** «Listo», «Quitar» y «Cancelar» en los renglones de «Mi dinero», «Sin cambio» en el corte, «Regresar» en las cuentas archivadas, la ✕ de un gasto fijo en la bienvenida y «Cerrar» en «Cómo funciona» responden en un área de 44 puntos; se ven igual.
 - **La contraseña del respaldo se oculta sola** al salir de la app.
 - **Editar un gasto de $1,000 o más** ya no puede cambiarle los centavos si no tocaste el monto.
@@ -323,11 +323,11 @@
 ### Changed
 - **«Ver más» de categorías** en la hoja del gasto se abre hacia abajo sin mover las que ya ves, y las demás aparecen en orden; al cerrar se desvanecen primero.
 - **Segunda auditoría de textos y animaciones:**
-  - «Cómo funciona»: la historia del mes muestra el boleto («Tu mes en un boleto»), la cifra de arriba explica lo que se suma o resta de días anteriores y el respaldo dice que hace falta la automatización «Respaldar Al día» en Atajos.
+  - «Cómo funciona»: la historia del mes muestra el boleto («Tu mes en un boleto»), la cifra de arriba explica lo que se suma o resta de días anteriores y el respaldo dice que hace falta la automatización «Respaldar Spendiem» en Atajos.
   - Un gasto fijo que aún no empieza se abre al tocarlo para cambiarlo. Al editar uno que ya empezó, la hoja avisa que cambiar el monto cambia también el primer cobro.
   - Cambiarle el nombre a una categoría o a una forma de pago lo cambia también en los gastos que ya la tenían y en los fijos por empezar: la categoría ya no queda partida en dos, y los pagos de Wallet con la tarjeta renombrada llegan con su nombre nuevo.
   - «Anotar otra vez» se puede deshacer unos segundos («Anotaste otra vez Oxxo · Deshacer»).
-  - «Guardar dónde pagas» se ve apagado, y lo dice, si la ubicación está apagada para Al día en los Ajustes del iPhone.
+  - «Guardar dónde pagas» se ve apagado, y lo dice, si la ubicación está apagada para Spendiem en los Ajustes del iPhone.
   - Las pastillas de montos y de ejemplos de búsqueda bajan de renglón con letra grande, y «¿Borrar este gasto?» se desplaza con la letra más grande.
   - Textos: «cada pago con Apple Pay se anota solo», rutas «Más › Presupuesto del mes» y «Más › Gastos fijos», «Ya tienes una con ese nombre», «No hay un monto en…», «tu cifra por día» en el boleto; el respaldo usa un ícono de documento con candado.
   - Animaciones: las historias ya no se enciman al cambiar; su barra avanza con una sola animación; la celda de hoy respira después de que aparece el boleto; la bienvenida, la cadena de Wallet y la respiración se detienen si se activa el modo de bajo consumo; la guía del atajo y la barra de deshacer respetan «Reducir movimiento»; el dibujo de la guía que no está a la vista ya no corre.
@@ -373,7 +373,7 @@
 ### Added
 - **Tus ingresos en «Mi dinero»:** «Te entra al mes» bajo tus cuentas, para verlos, cambiarlos o quitarlos. Si no tienes ninguno, el corte te lo pregunta.
 ### Fixed
-- **Si «Mi dinero» no abre,** ya no sugiere restaurar de entrada (eso también regresa tus gastos): primero cerrar y volver a abrir Al día.
+- **Si «Mi dinero» no abre,** ya no sugiere restaurar de entrada (eso también regresa tus gastos): primero cerrar y volver a abrir Spendiem.
 - **Importar desde tu Excel** dice claro que lo que está por revisar no se agrega, y «Pegar otra respuesta» pregunta antes de borrar tus correcciones.
 - **«Quitar» una cuenta en los primeros pasos** pregunta antes.
 - **Al volver a un corte a medias,** los tipos de cambio que ya revisaste siguen revisados.
@@ -433,11 +433,11 @@
 - **«Mi dinero», primera parte:** una pestaña nueva abajo, junto a «Hoy», protegida con Face ID cada vez que la abres. Agrega tus cuentas, inversiones, lo que te deben y lo que debes (con su moneda, tipo de cambio y tasa anual) y ves tu patrimonio en un número. «Hacer corte» abre una hoja con todas tus cuentas: cada una espera su saldo de hoy o «Sin cambio», y «Guardar» dice cuántas faltan. El respaldo diario ya incluye «Mi dinero».
 ### Changed
 - **El cambio de mes de «Hoy» sube a la barra de arriba** (‹ ›, a la izquierda de la firma) y la búsqueda queda como botón junto a las pestañas.
-- **Respaldo diario con contraseña:** en Ajustes → «Respaldo diario» eliges una contraseña y una carpeta (por ejemplo iCloud Drive/Al día). «Respaldar ahora» guarda un archivo con todos tus gastos y ajustes, lo vuelve a abrir para comprobarlo y conserva los últimos 30 días y uno por mes. Con la acción «Respaldar Al día» en una automatización de Atajos se hace solo cada noche. «Restaurar respaldo» te muestra de qué día es y cuántos gastos trae antes de reemplazar nada, y guarda primero una copia de lo que hay.
+- **Respaldo diario con contraseña:** en Ajustes → «Respaldo diario» eliges una contraseña y una carpeta (por ejemplo iCloud Drive/Spendiem). «Respaldar ahora» guarda un archivo con todos tus gastos y ajustes, lo vuelve a abrir para comprobarlo y conserva los últimos 30 días y uno por mes. Con la acción «Respaldar Spendiem» en una automatización de Atajos se hace solo cada noche. «Restaurar respaldo» te muestra de qué día es y cuántos gastos trae antes de reemplazar nada, y guarda primero una copia de lo que hay.
 - **El código de barras de tu mes:** bajo la barra del presupuesto, una barra por día. Pon el dedo y deslízalo para ver cuánto gastaste cada día; suéltalo en uno y la lista muestra solo ese día. Debajo, tus pagos, tu promedio y tu tope por día.
 - **El folio «N.º»** junto a la cifra (los pagos del mes) y la fecha arriba, como un ticket.
 - **«Para cerrar el mes» se puede quitar** con su ✕ por lo que queda del mes.
-- **Conectar Wallet sin armar nada (iOS 27):** el atajo ya viene armado dentro de Al día. «Agregar a Atajos» lo abre en Atajos; solo hay que agregarlo y encender la automatización. La guía paso a paso sigue ahí si la prefieres.
+- **Conectar Wallet sin armar nada (iOS 27):** el atajo ya viene armado dentro de Spendiem. «Agregar a Atajos» lo abre en Atajos; solo hay que agregarlo y encender la automatización. La guía paso a paso sigue ahí si la prefieres.
 - **Anotar sin comercio:** con el monto y la categoría ya se puede guardar; el gasto se llama como la categoría («Despensa»).
 - **«Siguiente» sobre el teclado numérico** pasa del monto al comercio.
 - **«Llegó de Wallet · 28 oct 14:32»** al pie de un gasto que anotó la automatización, con el texto del aviso tal como llegó.
@@ -455,7 +455,7 @@
 - **El boleto y el calendario, al mismo nivel:** «Cada día del mes» queda fijo arriba de los dos y ambos empiezan en el mismo renglón. Al deslizar, la página que sale se desvanece y la otra llega frenando suave. La página va pegada a tu dedo al arrastrar y, al soltar, sigue con tu velocidad hasta detenerse, sin brincos ni regresos.
 - **Deslizar al calendario funciona en toda la parte de arriba** (cifra, boleto, línea y Wallet), aunque el pulgar vaya un poco en diagonal.
 - **«Llevas $X de $Y · $Z/día» va pegado debajo del boleto** y el calendario queda solo a la derecha.
-- **Ajustes dice qué compilación tienes** («Al día 0.1.0 · compilación 312 · 59f8d9e»), para saber si es la última.
+- **Ajustes dice qué compilación tienes** («Spendiem 0.1.0 · compilación 312 · 59f8d9e»), para saber si es la última.
 - **Los widgets traen el boleto:** el mismo «cada día contra tu tope» de la pantalla principal, y en el mediano la línea «Llevas $X de $Y · $Z/día».
 - **Deslizar sobre el boleto lleva al calendario.** Un toque elige el día; para recorrer los días, deja el dedo un instante y desliza.
 - **El boleto:** la barra del mes y el código de barras se juntan en una celda por día que se llena con lo que gastaste; lo que te sobró va en el verde rayado de antes y los días en que te pasaste, en rojo. Al deslizar, el boleto cambia por el calendario, y «Llevas $X de $Y · $Z/día» se queda fijo arriba.
@@ -481,7 +481,7 @@
 - **Guía flotante:** ahora es un video que arma el teléfono, para que la ventanita sí flote sobre Atajos; la miniatura ya no se ve negra y el bloque de abajo tiene más aire.
 - **Todo se ve igual en toda la app:** un solo botón de borrar, una sola pastilla de sugerencia (adiós a los botones grises), el mismo mosaico de categoría y forma de pago en todos lados, y los gastos fijos con la misma fila que la lista, con su categoría y su color.
 - **«Forma de pago» en vez de «tarjeta»**, porque el efectivo también cuenta. «Tarjetas y categorías» ahora es «Pagos y categorías».
-- **«al día.» arriba:** el nombre de la pantalla principal ahora es una firma en minúsculas con un punto en latón.
+- **«spendiem.» arriba:** el nombre de la pantalla principal ahora es una firma en minúsculas con un punto en latón.
 - **Cada categoría y cada forma de pago tiene su color**, el mismo en la lista, en «En qué se va», en la hoja de gasto y en el widget. Se cambia en «Tarjetas y categorías» (menú «Color» o al editar).
 - **«Para cerrar el mes» se pliega en su lugar:** el mismo título abierto y cerrado, una línea de resumen al cerrarlo y una flecha que gira. Cada camino dice a la derecha con cuánto de más cierras.
 - **Tarjetas y categorías en mosaicos:** las tarjetas que llegan en tus pagos aparecen solas («De tus pagos»), y cada tarjeta o categoría es un mosaico con un menú corto: usar por defecto, elegir ícono, ocultar al anotar, editar o borrar.
@@ -501,26 +501,26 @@
   - lee «Hoy puedes gastar $X» como una sola frase;
   - anuncia «Deshacer», que dura 15 segundos cuando VoiceOver está encendido.
 - **El mes de abajo** se escribe en español aunque el iPhone esté en otro idioma.
-- **Control «Anotar gasto»** para el Centro de control, la pantalla bloqueada y el botón de acción: un toque abre Al día en la hoja para anotar.
+- **Control «Anotar gasto»** para el Centro de control, la pantalla bloqueada y el botón de acción: un toque abre Spendiem en la hoja para anotar.
 - **«+» en el widget pequeño,** junto a la cifra: abre «Anotar gasto». Tocar el resto del widget hace lo mismo que antes.
-- **Siri: «Borra el último gasto en Al día».** Te dice cuál es y te pregunta antes de borrarlo. Nunca borra un gasto fijo.
-- **Siri: «¿Cuánto puedo gastar hoy en Al día?»** responde solo con la cifra del día.
+- **Siri: «Borra el último gasto en Spendiem».** Te dice cuál es y te pregunta antes de borrarlo. Nunca borra un gasto fijo.
+- **Siri: «¿Cuánto puedo gastar hoy en Spendiem?»** responde solo con la cifra del día.
 - **«Anotar gasto» acepta una categoría** (opcional) cuando lo usas desde Atajos.
 - **Bienvenida nueva, que muestra antes de pedir:** cuatro páginas en vez de cinco. La primera es una demostración viva: llega un aviso de Wallet, se anota solo y «Hoy puedes gastar» baja. La moneda y el presupuesto van en una sola página, con montos de un toque y «Al día: $290» respondiendo a cada tecla. Los gastos fijos tienen sugerencias de un toque (Renta, Luz, Netflix…) y dicen cuánto te queda al día. «Conectar Wallet» muestra cómo llega un pago. Un solo botón ancho «Continuar», que queda arriba del teclado.
-- **Guía flotante al configurar el atajo:** «Abrir Atajos» deja una ventanita (picture in picture) sobre Atajos con la captura y la instrucción de cada toque. Avanzas con ⏩, y al volver a Al día estás en el paso donde ibas. Al llegar el primer pago, la guía lo celebra.
+- **Guía flotante al configurar el atajo:** «Abrir Atajos» deja una ventanita (picture in picture) sobre Atajos con la captura y la instrucción de cada toque. Avanzas con ⏩, y al volver a Spendiem estás en el paso donde ibas. Al llegar el primer pago, la guía lo celebra.
 - **Recordar el nombre que le pones a un comercio:** si en la hoja del gasto le cambias el nombre a un comercio («OXXO SUC 1234» → «Oxxo de la esquina»), los pagos que lleguen después de Wallet con el nombre anterior se guardan con el tuyo y con la categoría que le diste. Otra sucursal («OXXO SUC 5678») sigue siendo otro comercio. Los gastos ya guardados no cambian.
 - **Gastos que no cuentan:** un viaje que te reembolsan o una transferencia entre tus cuentas se queda en la lista con su monto, pero ya no suma a «Hoy puedes gastar», «Llevas», «En qué se va», el calendario, los widgets ni lo que te dice Siri. Se marca en la hoja del gasto («Cuenta para el presupuesto», con el motivo: Me lo reembolsan, Entre mis cuentas u Otro) o manteniendo presionado el renglón. En la lista sale tachado en gris con «No cuenta»; al tocar la barra del presupuesto, «Fuera del presupuesto» dice cuánto quedó fuera. Un gasto fijo marcado así no aparta nada y sus copias tampoco cuentan. El CSV lo exporta con su monto real y las columnas «Cuenta» y «Motivo». Ya no hace falta anotar un negativo para compensarlo.
 - **`StepHeader` componente reutilizable** en `Centavo/Components/Steps.swift`: encabeza cada paso con «Paso X de N» arriba y el emblema de latón junto al título, en el mismo renglón. Lo usan la bienvenida y la guía del atajo, quitando el código duplicado de encabezado.
 - **Recordar mi categoría:** la última categoría que elegiste para un comercio es la que reciben sus pagos nuevos (Wallet, Siri, a mano e «Importar CSV» en las filas sin categoría), aunque la hayas corregido en un gasto viejo. Si se la quitas, los siguientes llegan sin categoría. No cambia ningún gasto ya guardado, y una categoría que borraste u ocultaste no se vuelve a poner sola (borrarla no la quita del selector si algún gasto la usa).
 - **Elige cómo se calcula «Hoy puedes gastar»** en la hoja del presupuesto: «Acumular día a día» (como hasta ahora: lo que te sobra o te pasas hoy se suma o se resta completo mañana) o «Repartir entre los días que quedan» (lo que queda del mes se divide parejo entre los días que faltan, y lo que gastas hoy sale de hoy; nunca baja de $0). La pantalla, la barra, Siri y los widgets usan la misma elección.
-- **Widgets:** «Hoy puedes gastar» en la pantalla de inicio (pequeño y mediano, con un «+» para anotar) y «Hoy y en qué se va» (mediano, con tus tres categorías más grandes). En la pantalla bloqueada: un círculo que se llena con lo que gastas hoy y dice cuánto te queda hoy (o «−$X» si te pasaste), un rectangular con la barra del mes y una línea junto a la fecha («Al día $190 hoy»). Se actualizan al anotar, editar o borrar un gasto y a medianoche. Sin presupuesto, tocar el widget abre la hoja para fijarlo.
+- **Widgets:** «Hoy puedes gastar» en la pantalla de inicio (pequeño y mediano, con un «+» para anotar) y «Hoy y en qué se va» (mediano, con tus tres categorías más grandes). En la pantalla bloqueada: un círculo que se llena con lo que gastas hoy y dice cuánto te queda hoy (o «−$X» si te pasaste), un rectangular con la barra del mes y una línea junto a la fecha («Spendiem $190 hoy»). Se actualizan al anotar, editar o borrar un gasto y a medianoche. Sin presupuesto, tocar el widget abre la hoja para fijarlo.
 - **Gastos fijos con cualquier frecuencia:** cada semana («todos los lunes, $500»), cada 2 o más semanas, cada quincena (15 y último), cada mes o cada 2 o más meses. Se anotan solos el día que llegan, nunca antes. Se eligen al marcar «Se repite» o en **Más › Gastos fijos**, que muestra el próximo cobro de cada uno y lo que ya llegó y lo que falta este mes.
 - **«Hoy puedes gastar» aparta los fijos que faltan del mes:** el dinero de la renta o de los lunes que vienen ya no se cuenta como disponible. El ticket lo dice: «Fijos por venir · $1,500».
 - **Nombres legibles:** los comercios que llegan de Wallet se leen como se escriben («CLIP*MX TAQ GUERO 02» → «Taq Guero», «AMZN MKTP MX*2K3J» → «Amazon»). El nombre original se guarda y es el que sale en el CSV.
-- **Anotar en una frase:** «Oye Siri, anota esto en Al día» y luego «230 de tacos ayer, en efectivo». También desde «Dilo en una frase», arriba del teclado al anotar a mano. Entiende el día («ayer», «el viernes», «el 3»), cómo pagaste («en efectivo», «con la Nu») y el comercio.
+- **Anotar en una frase:** «Oye Siri, anota esto en Spendiem» y luego «230 de tacos ayer, en efectivo». También desde «Dilo en una frase», arriba del teclado al anotar a mano. Entiende el día («ayer», «el viernes», «el 3»), cómo pagaste («en efectivo», «con la Nu») y el comercio.
 - **Nota del mes** en el ticket del presupuesto: un posible cobro doble, una suscripción que no marcaste como fija, si a este ritmo te pasas del presupuesto, o una categoría muy arriba de lo normal.
 - **Buscar** bajando la lista: «uber de octubre arriba de 200». Busca en todos los meses.
-- **Siri por categoría:** «¿Cuánto llevo en Café en Al día?».
+- **Siri por categoría:** «¿Cuánto llevo en Café en Spendiem?».
 - **Con Apple Intelligence (iOS 26+):** el modelo del iPhone, sin internet, mejora los nombres («Taquería El Güero»), sugiere una de tus categorías para los comercios nuevos, entiende frases más libres, busca por lo que quieres decir («cafecitos») y lee avisos de Wallet de bancos que la app no conoce. Lo sugerido se marca y lo que tú eliges siempre gana.
 
 ### Changed
@@ -529,7 +529,7 @@
 - **Gastos fijos:** «Dejar de repetir» y «Borrar» preguntan antes. En la hoja de un fijo, el botón dice «Dejar de repetir» (ya hay fijos semanales).
 - **VoiceOver** lee los íconos de categorías y tarjetas en español («Carrito») y no con su nombre técnico («cart»).
 - **Widgets al día después de cada pago:** se actualizan antes de que Atajos o Siri terminen, no un momento después. Antes, a veces quedaban un pago atrás.
-- **Widgets más claros:** si la app nunca se ha abierto dicen «Abre Al día una vez» (antes «Sin presupuesto»), y si llevan más de un día sin actualizarse dicen «Actualizado hace X». Con VoiceOver, cada widget de inicio se lee como una sola frase («Hoy puedes gastar $290»).
+- **Widgets más claros:** si la app nunca se ha abierto dicen «Abre Spendiem una vez» (antes «Sin presupuesto»), y si llevan más de un día sin actualizarse dicen «Actualizado hace X». Con VoiceOver, cada widget de inicio se lee como una sola frase («Hoy puedes gastar $290»).
 - **Captura más ligera:** para recordar la categoría de un comercio, cada pago lee solo el último año, no todo el historial. La reparación de nombres de bancos ya no repasa todos los gastos cada vez que vuelves a la app. Las letras de la app se buscan una sola vez.
 - **La app pesa menos, sin cambiar nada de lo que ves:** la tipografía solo lleva las letras latinas, los signos y los símbolos de moneda que usa (unos 370 KB menos entre la app y los widgets), las capturas de la guía pasan a HEIC (unos 220 KB menos) y se quitó código que ya nada usaba.
 - **«Deberías llevar»:** cuando ya llevas más de lo que irías gastando parejo, la nota sobre la barra dice «Deberías llevar $X» en vez de «Podrías llevar $X». También en el widget mediano y en VoiceOver.
@@ -584,7 +584,7 @@
 - Los días que no han llegado en el calendario no se pueden tocar.
 - Al deslizar entre presupuesto y calendario ya hay aire entre los dos; el mes de la barra inferior tiene más espacio.
 - «Hoy puedes gastar» es ahora lo más grande de la pantalla; el total del mes va debajo.
-- La app se llama **Al día** y estrena ícono: los días del mes con el de hoy en latón. Siri: «Oye Siri, anotar gasto en Al día».
+- La app se llama **Spendiem** y estrena ícono: los días del mes con el de hoy en latón. Siri: «Oye Siri, anotar gasto en Spendiem».
 - La pantalla principal abre en el presupuesto; el calendario queda en la segunda página del carrusel.
 - El presupuesto ya no repite lo gastado (es el total grande de arriba): ahora dice qué porcentaje del presupuesto llevas («Gastado · 30 %»), y la marca de «hoy» lleva signo de moneda («Hoy · $3,871»).
 - La estructura de la app ahora usa componentes nativos de Apple (barra superior e inferior del sistema, que en iOS 26 son Liquid Glass; lista, formularios, hojas y menús estándar), **conservando el estilo «Noche ticket»** (oscuro, latón, tipografía de ticket).
@@ -635,7 +635,7 @@
 - No se puede guardar un gasto de $0 a mano.
 - Borrar un gasto ahora pide confirmación.
 - En un iPhone nuevo o tras reinstalar con el mismo iCloud, ya no aparece la bienvenida otra vez (ni se duplican la renta y los demás fijos).
-- Al cambiar la moneda principal con un presupuesto fijado, Al día pregunta si quieres cambiarlo.
+- Al cambiar la moneda principal con un presupuesto fijado, Spendiem pregunta si quieres cambiarlo.
 - La guía solo dice «Ya funciona» si llegó un pago en los últimos 3 días.
 - Desde cualquier copia de un gasto fijo se puede «Dejar de repetir cada mes».
 

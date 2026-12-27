@@ -4,7 +4,7 @@
 - el disparador: «Al recibir una notificación de Wallet»;
 - la acción «Registrar aviso de Wallet», con «Notificación» y «Subtítulo» conectados.
 
-Al día lo abre en Atajos con «Agregar a Atajos» (`ShortcutInstaller`). En iOS 27 la automatización llega apagada y la persona la enciende al agregarla.
+Spendiem lo abre en Atajos con «Agregar a Atajos» (`ShortcutInstaller`). En iOS 27 la automatización llega apagada y la persona la enciende al agregarla.
 
 ## De dónde sale
 
