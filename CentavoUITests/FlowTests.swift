@@ -2417,7 +2417,8 @@ final class FlowTests: XCTestCase {
         snap("presupuesto-acumula")
         require(app.buttons["Se reparte"], "No ofrece repartir").tap()
         let example = require(app.descendants(matching: .any)["modo-ejemplo"], "No está el dibujo")
-        XCTAssertTrue(example.label.contains("cada uno de los"), "No explica repartir: \(example.label)")
+        // The day before the last one there is only tomorrow left to share it with.
+        XCTAssertTrue(["cada uno de los", "mañana sube"].contains { example.label.contains($0) }, "No explica repartir: \(example.label)")
         sleep(3)
         snap("presupuesto-reparte")
     }
@@ -2548,7 +2549,7 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(note.label.contains(name) && note.label.contains(promise), "Dice: \(note.label)")
             // Whole and in sight without scrolling, above the picture (so above the lead under it)
             // and above the button.
-            let lead = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Apple ")).firstMatch
+            let lead = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Si ya ", "If your ")).firstMatch
             XCTAssertGreaterThanOrEqual(note.frame.minY, app.navigationBars.firstMatch.frame.maxY, "Arriba se corta")
             XCTAssertLessThanOrEqual(note.frame.maxY, open.frame.minY, "El botón la tapa")
             XCTAssertLessThanOrEqual(note.frame.maxY, require(lead, "No está el texto del paso").frame.minY,
