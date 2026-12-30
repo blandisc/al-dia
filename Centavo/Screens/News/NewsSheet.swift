@@ -104,7 +104,7 @@ struct NewsSheet: View {
                 }
                 NewsLink(item: item, open: open) {
                     NewsVerb(item: item)
-                        .frame(minWidth: Theme.Size.tapTarget, minHeight: Theme.Size.tapTarget)
+                        .frame(minWidth: Theme.Size.sheetTapTarget, minHeight: Theme.Size.sheetTapTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -135,7 +135,7 @@ struct NewsSheet: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.sheetTapTarget, alignment: .leading)
         .contentShape(Rectangle())
     }
 

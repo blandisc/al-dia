@@ -84,6 +84,8 @@ extension Theme {
         static let rowInset: CGFloat = 20
         /// 44 pt: Apple's minimum tap target. Every button and tappable row is at least this.
         static let tapTarget: CGFloat = 44
+        /// A control inside a sheet that does not fill the screen: iOS draws that sheet at 96 %, and 44 pt became 42.2 (2026-12-30).
+        static let sheetTapTarget: CGFloat = 46
         /// 34 pt: label height inside a capsule button (the capsule adds the rest to 44).
         static let capsuleLabel: CGFloat = 34
         /// 36 pt: label height inside the full-width destructive button.

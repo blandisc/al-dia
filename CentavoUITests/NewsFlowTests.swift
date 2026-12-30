@@ -195,8 +195,8 @@ final class NewsFlowTests: XCTestCase {
             for _ in 0..<8 where !verb.isHittable { app.swipeUp() }
             XCTAssertTrue(verb.isHittable, "No se llega a «\(id)»")
             XCTAssertTrue(verb.isEnabled, "«\(id)» está apagado")
-            XCTAssertTrue(meetsTapMinimum(verb.frame.width))
-            XCTAssertTrue(meetsTapMinimum(verb.frame.height))
+            XCTAssertTrue(meetsTapMinimum(verb.frame.width), "«\(id)» mide \(verb.frame) y la hoja \(app.windows.firstMatch.frame)")
+            XCTAssertTrue(meetsTapMinimum(verb.frame.height), "«\(id)» mide \(verb.frame) y la hoja \(app.windows.firstMatch.frame)")
             XCTAssertTrue(app.buttons["novedades-cerrar"].isHittable)
             snap("\(name)-\(id)")
             verb.tap()

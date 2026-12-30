@@ -148,7 +148,7 @@ jobs:
           xcodebuild test -project Centavo.xcodeproj -scheme Centavo \
             -destination "id=${{ steps.sim.outputs.udid }},arch=arm64" \
             -only-testing:CentavoTests \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
   # Corre la app en el simulador y le toma una captura a cada pantalla, para poder
   # revisar el diseño sin una Mac a la mano. No bloquea el PR: es para ver, no para aprobar.
@@ -218,7 +218,7 @@ jobs:
             ${{ matrix.parte.pruebas }} \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
       - name: Exportar las capturas
         if: always()
@@ -279,7 +279,7 @@ jobs:
             "${solo[@]}" \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
       - name: Exportar las capturas
         if: always()
@@ -342,7 +342,7 @@ jobs:
             -only-testing:CentavoUITests/ScreenshotTests -only-testing:CentavoUITests/FlowTests/testLaPrimeraVezDejaTodoListo \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
       - name: Exportar las capturas
         if: always()
@@ -400,7 +400,7 @@ jobs:
             -only-testing:CentavoUITests/EnglishScreenshotTests \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
       - name: Exportar las capturas
         if: always()
@@ -480,7 +480,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }},arch=arm64" \
             -only-testing:CentavoUITests/GuideScreenshotsTests \
             -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -jobs 4
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -jobs 4
 
       - name: Exportar las capturas
         if: always()
