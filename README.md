@@ -94,4 +94,8 @@ The entitlement override applies to the app and widget targets, which share the 
 | `docs/` | Product decisions, design and research |
 | `project.yml` | XcodeGen configuration |
 
+## License
+
+Copyright © 2026 Fernando Iracheta Garcés. The code is available for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). The name and the icon are not included; see [NOTICE.md](NOTICE.md).
+
 <p align="center"><sub>Built for everyday life.</sub></p>

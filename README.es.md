@@ -94,4 +94,8 @@ Ese cambio de permisos aplica a la app y al widget, que comparten el llavero. La
 | `docs/` | Decisiones de producto, diseño e investigación |
 | `project.yml` | Configuración de XcodeGen |
 
+## Licencia
+
+Copyright © 2026 Fernando Iracheta Garcés. El código se puede usar sin fines comerciales con la [licencia PolyForm Noncommercial 1.0.0](LICENSE.md). El nombre y el ícono no se incluyen; está en [NOTICE.md](NOTICE.md).
+
 <p align="center"><sub>Hecha para todos los días.</sub></p>
