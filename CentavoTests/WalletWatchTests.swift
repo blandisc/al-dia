@@ -19,6 +19,8 @@ final class WalletWatchTests: XCTestCase {
 
     func testOnlyTheReviewedExportIsAvailable() throws {
         XCTAssertNil(ShortcutFile.checked(nil))
+        // El atajo no viene en el repositorio público. Si viene pero no es el revisado, sí falla.
+        try XCTSkipIf(Bundle.main.url(forResource: ShortcutFile.name, withExtension: "shortcut") == nil, "Esta copia no trae el atajo")
         let original = try XCTUnwrap(ShortcutFile.bundled)
         var data = try Data(contentsOf: original)
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
