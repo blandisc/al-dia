@@ -42,6 +42,10 @@ extension XCTestCase {
                       file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let window = app.windows.firstMatch
         let surface: XCUIElement = ProcessInfo.processInfo.environment["CENTAVO_ABIERTO"] != nil ? window : app
+        // A tall notice (largest type) fits in a narrow range: each change of direction halves the drag,
+        // or it would go past it both ways without ever stopping there.
+        var reach = 0.28
+        var wentBack: Bool?
         for attempt in 0...30 {
             let layout = settled("el renglón y las barras de Hoy", file: file, line: line) {
                 homeLayout(of: element, in: app)
@@ -52,8 +56,10 @@ extension XCTestCase {
                 break
             }
             let back = layout.row.isEmpty ? towardTop : layout.row.minY < layout.top
-            let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.42 : 0.70))
-            let end = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.70 : 0.42))
+            if let wentBack, wentBack != back { reach = max(reach / 2, 0.05) }
+            wentBack = back
+            let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.42 : 0.42 + reach))
+            let end = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.42 + reach : 0.42))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         return element
