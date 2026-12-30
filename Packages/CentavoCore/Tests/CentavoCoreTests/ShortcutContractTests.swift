@@ -7,13 +7,19 @@ import Testing
 /// This repo ships a signed iPhone export. A new export needs a deliberate
 /// review of its payload before changing the fingerprint in the app.
 struct ShortcutContractTests {
-    private var root: URL {
+    private static var root: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
+    /// The signed export and its plist name the device that signed them, so they are not in the public repo. Each
+    /// test runs wherever its file is: the export, in every copy that builds the app for a phone.
+    private static let export = "Centavo/Resources/Registrar aviso de Wallet.shortcut"
+    private static let payload = "Tools/atajo/registrar-aviso-de-wallet.plist"
+    private static func has(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appending(path: path).path) }
+
     private func source(_ path: String) throws -> String {
-        try String(contentsOf: root.appending(path: path), encoding: .utf8)
+        try String(contentsOf: Self.root.appending(path: path), encoding: .utf8)
     }
 
     @Test func installedActionsStillResolve() throws {
@@ -28,14 +34,19 @@ struct ShortcutContractTests {
         }
     }
 
-    @Test func exportAndActionHaveTheReviewedWiring() throws {
+    @Test(.enabled(if: has(export), "the signed shortcut is not in the public repo"))
+    func theAppInstallsTheReviewedExport() throws {
         let name = "Registrar aviso de Wallet"
-        let file = try Data(contentsOf: root.appending(path: "Centavo/Resources/\(name).shortcut"))
+        let file = try Data(contentsOf: Self.root.appending(path: Self.export))
         let hash = SHA256.hash(data: file).map { String(format: "%02x", $0) }.joined()
         let installer = try source("Centavo/Screens/ShortcutInstallView.swift")
         #expect(installer.contains("static let digest = \"\(hash)\""))
         #expect(installer.contains("static let name = \"\(name)\""))
-        let plist = try Data(contentsOf: root.appending(path: "Tools/atajo/registrar-aviso-de-wallet.plist"))
+    }
+
+    @Test(.enabled(if: has(payload), "the shortcut's plist is not in the public repo"))
+    func theShortcutCallsTheRightAction() throws {
+        let plist = try Data(contentsOf: Self.root.appending(path: Self.payload))
         let value = try PropertyListSerialization.propertyList(from: plist, format: nil)
         let workflow = try #require(value as? [String: Any])
         let triggers = try #require(workflow["WFWorkflowTriggers"] as? [[String: Any]])
