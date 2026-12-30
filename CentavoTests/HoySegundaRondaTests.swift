@@ -19,9 +19,9 @@ final class HoySegundaRondaTests: XCTestCase {
             XCTAssertNotNil(card)
             XCTAssertNotEqual(card?.title, "Conectar Wallet", "\(health) volvió a pedir conectar Wallet")
         }
-        XCTAssertEqual(WalletCard(.recent(now))?.title, "Wallet conectado")
+        XCTAssertEqual(WalletCard(.recent(now))?.title, "Pagos de Wallet")
         XCTAssertEqual(WalletCard(.quiet(days: 5))?.title, "Sin pagos de Wallet desde hace 5 días")
-        XCTAssertTrue(WalletCard(.first(now))?.detail?.hasPrefix("Último pago ") ?? false)
+        XCTAssertTrue(WalletCard(.first(now))?.detail?.hasPrefix("Primer pago ") ?? false)
     }
 
     func testNeverConnectedStillAsksToConnect() {
@@ -33,8 +33,8 @@ final class HoySegundaRondaTests: XCTestCase {
         // A payment came, unread: Wallet is connected, the notice above already says what to do.
         XCTAssertNil(WalletCard(.never, pending: true))
         XCTAssertNil(WalletCard(.waiting, pending: true))
-        XCTAssertNotNil(WalletCard(.silent(days: 4), pending: true))
-        XCTAssertEqual(WalletCard(.recent(now), pending: true)?.title, "Wallet conectado")
+        XCTAssertNil(WalletCard(.silent(days: 4), pending: true))
+        XCTAssertNil(WalletCard(.recent(now), pending: true))
     }
 
     /// «No uso Wallet» (2026-11-19) only under a card that asks to connect or check Wallet.

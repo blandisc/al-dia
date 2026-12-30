@@ -77,6 +77,11 @@ extension Theme {
     /// Fixed sizes. The ones marked «scaled» are base values for an `@ScaledMetric`, never a
     /// plain `frame`: they must grow with the text next to them.
     enum Size {
+        /// 96 pt: the room after the bar's title on the open iPhone Duo: it ends with the first column,
+        /// clear of the fold (`clearOfFold`). «septiembre.», the longest month, clears it too.
+        static let foldRoom: CGFloat = 96
+        /// 20 pt: how far from the edge of its card the list writes a row and draws its separator.
+        static let rowInset: CGFloat = 20
         /// 44 pt: Apple's minimum tap target. Every button and tappable row is at least this.
         static let tapTarget: CGFloat = 44
         /// 34 pt: label height inside a capsule button (the capsule adds the rest to 44).
@@ -169,6 +174,8 @@ extension Theme {
         static let onTileSecondary: Double = 0.75
         /// 0.18: the tile behind a category's icon, in the category's own color.
         static let tagFill: Double = 0.18
+        /// Light passing over brass.
+        static let glow: Double = 0.35
     }
 
     /// Letter spacing for `.tracking(_:)`. Uppercase labels open up; big figures close in.

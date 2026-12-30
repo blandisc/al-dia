@@ -82,6 +82,7 @@ public enum RepeatRule: Equatable, Hashable, Sendable {
                           comment: "Cómo se repite un gasto fijo: los días 15 y último de cada mes")
         case .months(let n):
             let onDay = day ?? calendar.component(.day, from: anchor)
+            if n == 12 { return Self.describeYearly(anchor: anchor, day: onDay, calendar: calendar) }
             // The 31st is the last day of every month: a shorter one charges on its own last
             // day (`dueDates`), so it is named that way, not «el día 31» (2026-11-19).
             if onDay >= Self.lastDayOfMonth { return Self.describeLastDay(every: n) }
@@ -107,6 +108,19 @@ public enum RepeatRule: Equatable, Hashable, Sendable {
                       comment: "Cómo se repite un gasto fijo cada cuántos meses el día 31, que en los meses más cortos es su último día")
     }
 
+    /// «cada 24 de diciembre»: once a year, the date says it all («cada 12 meses, el día 24» made
+    /// the person work out the month).
+    static func describeYearly(anchor: Date, day: Int, calendar: Calendar) -> String {
+        let format = Date.FormatStyle(locale: .current, calendar: calendar, timeZone: calendar.timeZone)
+        // Asked for the 31st in a shorter month: its last day, whichever it is that year.
+        if let days = calendar.range(of: .day, in: .month, for: anchor)?.count, day > days {
+            return String(localized: "cada año, el último día de \(anchor.formatted(format.month(.wide)))", bundle: .main,
+                          comment: "Cómo se repite un gasto fijo una vez al año, el último día de un mes («febrero»)")
+        }
+        return String(localized: "cada \(anchor.formatted(format.day().month(.wide)))", bundle: .main,
+                      comment: "Cómo se repite un gasto fijo; el día de la semana («cada lunes») o la fecha («cada 24 de diciembre»)")
+    }
+
     /// The day of the week inside «cada lunes»: 0 is Sunday, as `Calendar` counts from 1.
     static func weekday(_ index: Int) -> String {
         switch index {
@@ -128,6 +142,24 @@ extension RecurringSchedule {
     /// the first charge (`anchor`) and keep its time of day.
     public static func dates(rule: RepeatRule, anchor: Date, day: Int? = nil, after: Date,
                              through: Date, calendar: Calendar = .current) -> [Date] {
+        charges(rule: rule, anchor: anchor, day: day, after: after, through: through, calendar: calendar)
+            .filter { !readsADayEarly(after, for: $0, anchor: anchor, calendar: calendar) }
+    }
+
+    /// Whether `last` is the very charge `due`, written down farther east: one of the 1st at 00:30 in
+    /// Mexico City reads as the 30th at 22:30 from Los Angeles, and the 1st came again (2026-12-25).
+    /// Only a charge the app wrote: on the minute, at the anchor's minute, a day before to the hour,
+    /// and late in its day, where a trip west leaves it. Anything else is a charge still to come, and
+    /// taking one for the other would lose it: a morning one may come twice after a trip, which is
+    /// seen and deleted. A day changed by hand leaves its last charge a second off (`setRepeats`).
+    private static func readsADayEarly(_ last: Date, for due: Date, anchor: Date, calendar: Calendar) -> Bool {
+        guard last != anchor, abs(due.timeIntervalSince(last) - 24 * 60 * 60) <= 60 * 60 else { return false }
+        let time = calendar.dateComponents([.hour, .minute, .second], from: last)
+        return time.second == 0 && time.minute == calendar.component(.minute, from: anchor) && (time.hour ?? 0) >= 12
+    }
+
+    private static func charges(rule: RepeatRule, anchor: Date, day: Int?, after: Date,
+                                through: Date, calendar: Calendar) -> [Date] {
         // A charge already logged reads an hour or two later after a daylight-saving or time-zone
         // change, and was logged a second time.
         let logged = after.addingTimeInterval(sameChargeWindow)
@@ -146,7 +178,7 @@ extension RecurringSchedule {
         }
     }
 
-    static let sameChargeWindow: TimeInterval = 3 * 60 * 60
+    public static let sameChargeWindow: TimeInterval = 3 * 60 * 60
 
     /// What to say was logged so that everything from `day` on still comes, also a charge of the
     /// first hours of that day, which `sameChargeWindow` would take for one already logged.
@@ -174,7 +206,7 @@ extension RecurringSchedule {
                                        calendar: Calendar) -> [Date] {
         let day = day ?? calendar.component(.day, from: anchor)
         let time = calendar.dateComponents([.hour, .minute], from: anchor)
-        guard let start = calendar.dateInterval(of: .month, for: anchor)?.start else { return [] }
+        guard let start = chargeMonth(of: anchor, day: day, calendar: calendar) else { return [] }
         let elapsed = calendar.dateComponents([.month], from: start, to: after).month ?? 0
         var step = max(0, elapsed / n - 1)
         var dates: [Date] = []
@@ -190,6 +222,22 @@ extension RecurringSchedule {
             step += 1
         }
         return dates
+    }
+
+    /// The month the anchor is the charge of. From another time zone, December 31 at 22:00 reads as
+    /// January 1, and the next one of a yearly charge came on January 30 (2026-12-25).
+    private static func chargeMonth(of anchor: Date, day: Int, calendar: Calendar) -> Date? {
+        guard let own = calendar.dateInterval(of: .month, for: anchor)?.start else { return nil }
+        let time = calendar.dateComponents([.hour, .minute], from: anchor)
+        func distance(_ month: Date) -> TimeInterval {
+            var parts = calendar.dateComponents([.year, .month], from: month)
+            parts.day = min(day, calendar.range(of: .day, in: .month, for: month)?.count ?? 28)
+            parts.hour = time.hour
+            parts.minute = time.minute
+            return calendar.date(from: parts).map { abs($0.timeIntervalSince(anchor)) } ?? .infinity
+        }
+        let near = [-1, 1].compactMap { calendar.date(byAdding: .month, value: $0, to: own) }.first { distance($0) <= 26 * 60 * 60 }
+        return distance(own) <= 26 * 60 * 60 ? own : near ?? own
     }
 
     private static func semimonthly(anchor: Date, after: Date, through: Date, calendar: Calendar) -> [Date] {

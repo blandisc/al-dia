@@ -238,7 +238,7 @@ struct WhereItGoesView: View {
 
     var body: some View {
         if state.isNeverOpened {
-            // Nothing to split yet: the same «Abre Al día una vez» as the other layout.
+            // Nothing to split yet: the same «Abre Spendiem una vez» as the other layout.
             HoyView(entry: entry)
         } else {
             HStack(alignment: .top, spacing: Theme.Space.ml) {

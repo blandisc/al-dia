@@ -18,7 +18,7 @@ import SwiftUI
 /// The window's ⏪ / ⏩ buttons go to the previous or next picture, whatever interval the
 /// system skips by. A picture with something to tap stops at its end and waits for ▶︎ (or ⏩):
 /// at 8 seconds a picture, people were still tapping when it moved on (user research,
-/// 2026-10-29). A result («Así debe verse») moves on by itself. Coming back to Al día lands
+/// 2026-10-29). A result («Así debe verse») moves on by itself. Coming back to Spendiem lands
 /// the guide on the step the window was showing.
 @MainActor @Observable
 final class GuideCompanion: NSObject {
@@ -47,6 +47,8 @@ final class GuideCompanion: NSObject {
     private(set) var index = 0
     /// The window is floating right now.
     private(set) var isFloating = false
+    /// The last attempt on this iPhone ended without a window (`GuideFloating`).
+    private(set) var windowFailed = GuideFloating.failed()
     /// The current picture, shown under the player so the thumbnail is never black.
     private(set) var poster: UIImage?
     /// The step the window shows, for the guide to follow it.
@@ -64,7 +66,8 @@ final class GuideCompanion: NSObject {
     @ObservationIgnored private var lastTime: Double = 0
     @ObservationIgnored private var snapping = false
     /// What to open once the window floats (Atajos).
-    @ObservationIgnored private var openWhenFloating: URL?
+    private var openWhenFloating: (() -> Void)?
+    var isOpening: Bool { openWhenFloating != nil }
     @ObservationIgnored private var floating: Task<Void, Never>?
     @ObservationIgnored private var building: Task<Void, Never>?
 
@@ -94,48 +97,51 @@ final class GuideCompanion: NSObject {
 
     // MARK: Floating
 
-    /// Floats the window on the first picture of `step`, then opens `url` (Atajos) under it;
-    /// with no `url` it only floats (a preview from the thumbnail). Atajos always opens: if the
-    /// window can't start, or the system never answers, it opens anyway.
-    func float(from step: Int, thenOpen url: URL?) {
-        if let first = pages.firstIndex(where: { $0.step == step }) { go(to: first) }
+    /// One deadline for both preparing and starting the window. A second tap must not
+    /// put the deadline off or open Shortcuts twice.
+    func float(from step: Int, thenOpen open: @escaping () -> Void) {
+        guard !isOpening else { return }
+        // Returning to the same step should not rewind the window to its first tap.
+        if self.step != step, let first = pages.firstIndex(where: { $0.step == step }) { go(to: first) }
+        if isFloating { open(); return }
         activateAudio()
         prepareController()
-        openWhenFloating = url
-        CompanionDiary.write("Tocar: soportado=\(Self.isSupported) posible=\(controller?.isPictureInPicturePossible ?? false) video=\(player.currentItem?.status.rawValue ?? -1) ventana=\(layer.superlayer != nil)")
+        openWhenFloating = open
         floating?.cancel()
         floating = Task { [weak self] in
             guard let self else { return }
-            // The video may still be drawing the first time, and possible turns true a
-            // moment after the player is ready.
-            for _ in 0..<30 where !(self.controller?.isPictureInPicturePossible ?? false) {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(Theme.Motion.companionFallback))
+            while !Task.isCancelled, ContinuousClock.now < deadline {
+                if let controller = self.controller, controller.isPictureInPicturePossible {
+                    CompanionDiary.write("Arrancando")
+                    self.player.play()
+                    controller.startPictureInPicture()
+                    break
+                }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            // The guide was closed meanwhile.
-            guard !Task.isCancelled else { return }
-            if let controller = self.controller, controller.isPictureInPicturePossible {
-                CompanionDiary.write("Arrancando")
-                // Playing from the first moment: the window opens already moving on by itself,
-                // nobody has to find its ▶︎ (owner, 2026-10-29).
-                self.player.play()
-                controller.startPictureInPicture()
-            } else {
-                CompanionDiary.write("Nunca fue posible; se abre Atajos sin ventana")
-            }
-            guard url != nil else { return }
-            try? await Task.sleep(for: .seconds(Theme.Motion.companionFallback))
-            guard !Task.isCancelled, let url = self.openWhenFloating else { return }
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled, self.isOpening else { return }
             CompanionDiary.write("Sin respuesta a tiempo; se abre Atajos")
-            self.openWhenFloating = nil
-            await UIApplication.shared.open(url)
+            self.openWithoutWindow()
         }
     }
 
+    private func openWithoutWindow() {
+        guard let open = openWhenFloating else { return }
+        openWhenFloating = nil
+        endSession()
+        GuideFloating.remember(floated: false)
+        open()
+        windowFailed = true
+    }
+
     func stop() {
+        let wasOpening = isOpening
         floating?.cancel()
         openWhenFloating = nil
         controller?.stopPictureInPicture()
-        player.pause()
+        if wasOpening { endSession() } else { player.pause() }
     }
 
     /// Picture in Picture needs a playback session: set before the controller exists.
@@ -239,7 +245,7 @@ final class GuideCompanion: NSObject {
     /// when it is on, so a guide without it keeps its video (2026-11-18).
     private static func cacheKey(_ page: Page) -> String {
         let focus = page.focus.map { "\($0)" } ?? ""
-        let base = "\(page.step)|\(page.caption)|\(page.photo ?? "")|\(focus)"
+        let base = "\(page.step)|\(page.stepTitle)|\(page.symbol)|\(page.isResult)|\(page.caption)|\(page.photo ?? "")|\(focus)"
         return page.photoInSpanish ? base + "|es" : base
     }
 
@@ -396,10 +402,17 @@ extension GuideCompanion: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(
         _ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            guard isOpening, floating?.isCancelled == false else {
+                self.controller?.stopPictureInPicture()
+                return
+            }
             CompanionDiary.write("Flotando")
             isFloating = true
-            if let url = openWhenFloating { UIApplication.shared.open(url) }
+            GuideFloating.remember(floated: true)
+            windowFailed = false
+            let open = openWhenFloating
             openWhenFloating = nil
+            open?()
         }
     }
 
@@ -408,9 +421,7 @@ extension GuideCompanion: AVPictureInPictureControllerDelegate {
         let message = (error as NSError).description
         MainActor.assumeIsolated {
             CompanionDiary.write("No arrancó: \(message)")
-            if let url = openWhenFloating { UIApplication.shared.open(url) }
-            openWhenFloating = nil
-            endSession()
+            openWithoutWindow()
         }
     }
 
@@ -427,6 +438,24 @@ extension GuideCompanion: AVPictureInPictureControllerDelegate {
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         completionHandler(true)
+    }
+}
+
+/// Whether the floating guide let this iPhone down, so it is not promised again until it floats
+/// (2026-12-27). Keys under «respaldo.» stay on this iPhone, out of the backup.
+enum GuideFloating {
+    static let failedKey = "respaldo.esteIPhone.guiaNoFlota"
+
+    static func failed(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: failedKey)
+    }
+
+    static func remember(floated: Bool, defaults: UserDefaults = .standard) {
+        if floated {
+            defaults.removeObject(forKey: failedKey)
+        } else {
+            defaults.set(true, forKey: failedKey)
+        }
     }
 }
 

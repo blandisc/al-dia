@@ -14,7 +14,7 @@ public enum CSVImporter {
     }
 
     public enum Failure: Error, Equatable {
-        /// The first row is not the header Al día writes.
+        /// The first row is not the header Spendiem writes.
         case notOurFile
     }
 

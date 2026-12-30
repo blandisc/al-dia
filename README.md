@@ -5,7 +5,7 @@
 </p>
 
 <h1 align="center">Spendiem</h1>
-<p align="center">This 0.1.0 snapshot still displays Al día. The app folder and Xcode project keep the name Centavo.</p>
+<p align="center">The app folder and Xcode project keep the name Centavo.</p>
 <p align="center"><strong>Know where your money goes.</strong></p>
 <p align="center">A spending journal for iPhone. No spreadsheet, no bank login.</p>
 <p align="center">iOS 26+ · SwiftUI · Spanish & English</p>

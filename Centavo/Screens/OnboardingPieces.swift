@@ -54,7 +54,7 @@ struct FixedDraftSheet: View {
         guard let value = AmountParser.parse(amountText)?.value, value > 0 else { return nil }
         return value
     }
-    private var hasChanges: Bool { !amountText.isEmpty || !name.isEmpty }
+    private var hasChanges: Bool { !amountText.isEmpty || !name.isEmpty || day != 1 }
     private var isReady: Bool { amount != nil && !shownName.isEmpty }
 
     /// Added once: a second tap while the sheet leaves doesn't add a second rent.
@@ -65,7 +65,8 @@ struct FixedDraftSheet: View {
             ScrollView { fields }
                 .scrollDismissesKeyboard(.interactively)
                 .background(Theme.background.ignoresSafeArea())
-                .safeAreaInset(edge: .bottom) { addButton }
+                .staysUnderItsBar()
+                .bottomBar { addButton }
                 .navigationBarTitleDisplayMode(.inline)
                 .ticketBarTitle(asksName ? String(localized: "Otro cobro") : start.name)
                 .toolbar {
@@ -120,8 +121,6 @@ struct FixedDraftSheet: View {
         .disabled(!isReady)
         .accessibilityIdentifier("bienvenida-fijo-agregar")
         .padding(.horizontal, Theme.Space.screen)
-        .padding(.vertical, Theme.Space.s)
-        .background(Theme.background)
     }
 }
 
@@ -133,7 +132,15 @@ struct WelcomeFixedCalendar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let days = Calendar.current.range(of: .day, in: .month, for: AppClock.now)?.count ?? 30
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Theme.Space.xxs), count: 7)
+    @State private var width: CGFloat = Theme.Space.none
+    @ScaledMetric(relativeTo: .caption2) private var digits = Theme.Size.iconColumnNarrow
+
+    // Seven where they fit. The camera inset and large digits can leave less than 44 per day.
+    private var columns: [GridItem] {
+        let minimum = max(Theme.Size.tapTarget, digits)
+        let count = width > 0 ? min(7, max(1, Int((width + Theme.Space.xxs) / (minimum + Theme.Space.xxs)))) : 7
+        return Array(repeating: GridItem(.flexible(minimum: minimum), spacing: Theme.Space.xxs), count: count)
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Theme.Space.xxs) {
@@ -155,6 +162,11 @@ struct WelcomeFixedCalendar: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: Theme.Radius.tile)
                                 .strokeBorder(day == chosen ? Theme.brass : Theme.hairline, lineWidth: Theme.Stroke.hairline)
+                            if isStamped && day == chosen {
+                                RoundedRectangle(cornerRadius: Theme.Radius.tile)
+                                    .strokeBorder(Theme.onBrass, lineWidth: Theme.Stroke.strong)
+                                    .padding(Theme.Space.xxs)
+                            }
                         }
                         .contentShape(Rectangle())
                 }
@@ -164,6 +176,8 @@ struct WelcomeFixedCalendar: View {
                 .accessibilityAddTraits(day == chosen ? .isSelected : [])
             }
         }
+        .frame(minWidth: Theme.Space.none, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // One control for VoiceOver (2026-11-18): up to 31 buttons «Día N» to swipe through,
         // with nothing saying they choose the charge's day. Swipe up or down to change it.
         .accessibilityElement(children: .ignore)

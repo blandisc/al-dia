@@ -1,63 +1,28 @@
 import CentavoCore
 import SwiftUI
 
-/// What the capture promises, in one place for «Hoy» and its empty screen (2026-11-18). iOS 26's
-/// automation («Wallet») fires only for payments made by holding the iPhone up, so there it says
-/// that, as the welcome does: «cada pago con Apple Pay» sent people who bought online to blame
-/// the shortcut. iOS 27 catches every Apple Pay payment.
+/// Describe what can arrive on this iPhone. Opening a guide is not a connection.
 enum CaptureCopy {
-    private static var catchesAll: Bool { ShortcutsVersion.isIOS27 }
-
-    /// `.waiting`: the guide was opened and no payment came yet. Opening the guide is all it
-    /// knows (iOS doesn't say whether the automation was made), so its button is the way back for
-    /// whoever stopped halfway. «Abrir la guía», not «seguir»: the guide opens on its first
-    /// step, it doesn't remember where the person was (QA, 2026-11-18).
     static var waiting: String {
-        if catchesAll {
-            return String(localized: "Paga algo con Apple Pay y aparecerá aquí solo.")
+        if ShortcutsVersion.isIOS27 {
+            return String(localized: "Abre la guía para terminar. Si ya pagaste, busca «No llega nada».")
         }
-        return String(localized: "Paga acercando el iPhone y aparecerá aquí solo.")
+        return String(localized: "Abre la guía para terminar. Si ya pagaste acercando el iPhone, busca «No llega nada» en el último paso.")
     }
 
-    /// `.quiet`: days without a Wallet payment. In iOS 26 days of online purchases look the
-    /// same, so it says those don't come in by themselves (QA, 2026-11-18).
     static var quiet: String {
-        if catchesAll { return String(localized: "Si sí pagaste, revisa el atajo.") }
+        if ShortcutsVersion.isIOS27 { return String(localized: "Si ya pagaste, revisa el atajo y los avisos de Wallet.") }
         return String(localized: "Si pagaste acercando el iPhone, revisa el atajo. Las compras en línea no se anotan solas.")
     }
 
-    /// The guide's check, when a payment from before the guide was opened is all there is.
     static var proveIt: String {
-        if catchesAll { return String(localized: "Paga algo con Apple Pay para comprobar.") }
+        if ShortcutsVersion.isIOS27 { return String(localized: "Paga algo con Apple Pay para comprobar.") }
         return String(localized: "Paga algo acercando el iPhone para comprobar.")
     }
 
-    /// «Se anota solo», in «Cómo funciona».
-    static var tutorial: String {
-        if catchesAll {
-            return String(localized: "Cada pago con Apple Pay llega por Atajos y se anota. El efectivo, con «+».")
-        }
-        return String(localized: "Cada pago que haces acercando el iPhone llega por Atajos y se anota. Lo demás, con «+».")
-    }
-
-    /// `.silent`: days after the guide, still nothing.
-    static var silent: String {
-        if catchesAll { return String(localized: "Si ya pagaste con Apple Pay, revísalo.") }
-        return String(localized: "Si ya pagaste acercando el iPhone, revísalo.")
-    }
-
-    /// «Wallet sin conectar», on «Hoy».
     static var connectOnce: String {
-        if catchesAll { return String(localized: "Cada pago con Apple Pay se anota solo.") }
-        return String(localized: "Cada pago que haces acercando el iPhone se anota solo.")
-    }
-
-    /// The empty screen's first line.
-    static var emptyLead: String {
-        if catchesAll {
-            return String(localized: "Cada pago con Apple Pay se puede anotar solo.")
-        }
-        return String(localized: "Cada pago que haces acercando el iPhone se puede anotar solo.")
+        if ShortcutsVersion.isIOS27 { return String(localized: "Spendiem puede anotar los pagos que Wallet te notifica en este iPhone.") }
+        return String(localized: "Conecta Wallet para anotar pagos al acercar el iPhone a la terminal.")
     }
 }
 
@@ -87,11 +52,11 @@ struct CaptureHealthRow: View {
         case .waiting:
             return (String(localized: "Esperando tu primer pago"), CaptureCopy.waiting, "hourglass")
         case .silent:
-            return (String(localized: "El atajo no ha anotado nada"), CaptureCopy.silent, "exclamationmark.circle")
+            return (String(localized: "Aún no llegan pagos de Wallet"), CaptureCopy.quiet, "exclamationmark.circle")
         case .first:
-            return (firstTitle, String(localized: "Así se anotará cada uno."), "checkmark.circle")
+            return (firstTitle, String(localized: "Se anotó en este iPhone."), "checkmark.circle")
         default:
-            return (String(localized: "Wallet sin conectar"), CaptureCopy.connectOnce, "exclamationmark.circle")
+            return (String(localized: "Aún no llegan pagos de Wallet"), CaptureCopy.connectOnce, "exclamationmark.circle")
         }
     }
 
@@ -218,18 +183,23 @@ struct PendingPaymentsPanel: View {
     /// «Anotar»: opens the sheet of a new expense for this payment.
     let log: (PendingPayment) -> Void
     let discard: (PendingPayment) -> Void
-    let discardAll: () -> Void
+    let discardAll: (Set<UUID>) -> Void
     let openGuide: () -> Void
 
     @State private var expanded = false
     @State private var asking: Discard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// In several lines, one action ran into the next.
+    private var actionAir: CGFloat { typeSize.isAccessibilitySize ? Theme.Space.m : Theme.Space.none }
     @ScaledMetric(relativeTo: .body) private var glyphWidth: CGFloat = Theme.Size.glyph
+    /// One column for the icons of its actions: the envelope is wider and pushed its words out of line.
+    @ScaledMetric(relativeTo: .footnote) private var actionIcon: CGFloat = Theme.Size.iconColumnNarrow
 
     /// What «Descartar» is asked about: one payment, or all of them.
     private enum Discard: Identifiable {
         case one(PendingPayment)
-        case all(count: Int)
+        case all(Set<UUID>)
 
         var id: String {
             switch self {
@@ -266,8 +236,10 @@ struct PendingPaymentsPanel: View {
             if showsList {
                 ForEach(pending) { row($0).movesAsOne().transition(.unfold) }
                 if hasUnread || folds { footer.movesAsOne().transition(.unfold) }
+                report.movesAsOne().transition(.unfold)
             }
         }
+        .labelReservedIconWidth(actionIcon)
         .padding(.horizontal, Theme.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .ticketPanel()
@@ -275,7 +247,7 @@ struct PendingPaymentsPanel: View {
         .confirmsRemoval(of: $asking, question: question) { asked in
             switch asked {
             case .one(let payment): discard(payment)
-            case .all: discardAll()
+            case .all(let ids): discardAll(ids)
             }
         }
     }
@@ -370,10 +342,21 @@ struct PendingPaymentsPanel: View {
             }
             if folds {
                 SecondaryButton("Descartar todos", identifier: "pendientes-descartar-todos") {
-                    asking = .all(count: pending.count)
+                    asking = .all(Set(pending.map(\.id)))
                 }
             }
         }
+        .padding(.vertical, actionAir)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Perforation() }
+    }
+
+    private var report: some View {
+        ReportButton(identifier: "pendientes-reportar") {
+            LinkActionLabel("Algo no se anotó bien", systemImage: "envelope", alignment: .leading, fillsWidth: false)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, actionAir)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Perforation() }
     }
@@ -381,12 +364,12 @@ struct PendingPaymentsPanel: View {
     private func question(_ asked: Discard) -> TicketQuestion {
         switch asked {
         case .one(let payment):
-            TicketQuestion(title: String(localized: "¿Descartar este pago?"), name: payment.display,
+            TicketQuestion(title: String(localized: "¿Descartar este pago?"), name: Self.name(payment),
                            detail: Self.detail(payment),
                            note: String(localized: "No se anotará en tus gastos. No se puede deshacer."),
                            verb: String(localized: "Descartar"))
-        case .all(let count):
-            TicketQuestion(title: String(localized: "¿Descartar los \(count) pagos?"),
+        case .all(let ids):
+            TicketQuestion(title: String(localized: "¿Descartar los \(ids.count) pagos?"),
                            note: String(localized: "Ninguno se anotará en tus gastos. No se puede deshacer."),
                            verb: String(localized: "Descartar todos"))
         }
@@ -395,22 +378,23 @@ struct PendingPaymentsPanel: View {
     /// A notice that didn't read is quoted, as it arrived; a payment that did is said plainly.
     static func name(_ payment: PendingPayment) -> String {
         let text = payment.display
+        if text.isEmpty { return String(localized: "Wallet no envió datos del pago") }
         if payment.kind == .unread { return String(localized: "«\(text)»", comment: "A Wallet notice quoted as it arrived") }
         return text
     }
 
-    /// «Llegó sin monto · hace 2 h», «No se pudo guardar · hace 10 min».
+    /// «Revisa el aviso · hace 2 h», «No se pudo guardar · hace 10 min».
     static func detail(_ payment: PendingPayment) -> String {
         let when = AppClock.relative(payment.date, abbreviated: true)
-        if payment.kind == .unread { return String(localized: "Llegó sin monto · \(when)") }
+        if payment.kind == .unread { return String(localized: "Revisa el aviso · \(when)") }
         return String(localized: "No se pudo guardar · \(when)")
     }
 
     /// The whole row in one sentence, for VoiceOver.
     static func spoken(_ payment: PendingPayment) -> String {
         let when = AppClock.relative(payment.date)
-        let text = payment.display
-        if payment.kind == .unread { return String(localized: "Aviso de Wallet sin monto: \(text), \(when).") }
+        let text = payment.display.isEmpty ? name(payment) : payment.display
+        if payment.kind == .unread { return String(localized: "Aviso de Wallet por revisar. \(text), \(when).") }
         return String(localized: "Pago que no se pudo guardar: \(text), \(when).")
     }
 }
@@ -419,12 +403,12 @@ struct PendingPaymentsPanel: View {
     let now = AppClock.now
     return VStack(spacing: Theme.Space.xl) {
         PendingPaymentsPanel(
-            pending: [PendingPayment(kind: .unsaved, text: "$319 en Google", date: now.addingTimeInterval(-600))],
-            log: { _ in }, discard: { _ in }, discardAll: {}, openGuide: {})
+            pending: [PendingPayment(kind: .unsaved, text: "$120 en Cafetería", date: now.addingTimeInterval(-600))],
+            log: { _ in }, discard: { _ in }, discardAll: { _ in }, openGuide: {})
         PendingPaymentsPanel(
-            pending: [PendingPayment(kind: .unread, text: "Google", date: now.addingTimeInterval(-7200)),
+            pending: [PendingPayment(kind: .unread, text: "Cafetería", date: now.addingTimeInterval(-7200)),
                       PendingPayment(kind: .unread, text: "Tienda", date: now.addingTimeInterval(-86_400))],
-            log: { _ in }, discard: { _ in }, discardAll: {}, openGuide: {})
+            log: { _ in }, discard: { _ in }, discardAll: { _ in }, openGuide: {})
     }
     .padding(Theme.Space.screen)
     .ticketPreview()

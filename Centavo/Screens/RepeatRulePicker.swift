@@ -66,16 +66,16 @@ enum FixedWording {
         return String(localized: "Solo, \(rule.describe(anchor: date, day: day))")
     }
 
-    /// «Al día lo anota cada lunes, sin que hagas nada.», and with a budget what that does to it.
+    /// «Spendiem lo anota cada lunes, sin que hagas nada.», and with a budget what that does to it.
     /// `day`: the day of the month asked for, when the date had to fall earlier («31» in a
     /// 30-day month): said as «el último día», as it repeats.
     static func writesItself(_ rule: RepeatRule, from date: Date, day: Int? = nil, hasBudget: Bool) -> String {
-        withSetApart(String(localized: "Al día lo anota \(rule.describe(anchor: date, day: day)), sin que hagas nada."), hasBudget)
+        withSetApart(String(localized: "Spendiem lo anota \(rule.describe(anchor: date, day: day)), sin que hagas nada."), hasBudget)
     }
 
     /// The other answer.
     static func waits(hasBudget: Bool) -> String {
-        withSetApart(String(localized: "Al día lo reconoce cuando llega. Si no llega, te pregunta."), hasBudget)
+        withSetApart(String(localized: "Spendiem lo reconoce cuando llega. Si no llega, te pregunta."), hasBudget)
     }
 
     /// Without a budget there is no «Hoy puedes gastar» to set anything apart from.

@@ -50,6 +50,20 @@ public enum SubscriptionCharges {
     /// How far from its day a payment may come and still be asked about.
     public static let reach = 10
 
+    /// Beyond what iCloud rounds, and within what tells two alike (`ChargeWays.moment`).
+    private static let exact: TimeInterval = 0.000_6
+
+    /// Two moments of one second, each with its own fraction, are of two expenses: with only the twin here, the charge
+    /// took it for its own (2026-12-26). On the whole second nothing says so.
+    private static func areTwo(_ one: Date, _ other: Date) -> Bool {
+        let apart = abs(one.timeIntervalSince(other))
+        func isWhole(_ date: Date) -> Bool {
+            let moment = date.timeIntervalSinceReferenceDate
+            return abs(moment - moment.rounded()) < exact
+        }
+        return apart >= exact && apart < 1 && !isWhole(one) && !isWhole(other)
+    }
+
     /// The charges due inside `window`, by day. `payments` are the expenses inside `covering`: a
     /// charge joined to a payment outside it is taken at its word, not as deleted.
     ///
@@ -78,19 +92,51 @@ public enum SubscriptionCharges {
         let charges = joinable.filter { !$0.isFixed }
         var used = Set<Int>()
 
-        for index in dues.indices {
-            guard let said = dues[index].mark?.payment else { continue }
-            if let payment = joinable.first(where: { !used.contains($0.index) && said.isSame(as: $0, calendar: calendar) }) {
-                used.insert(payment.index)
-                dues[index].state = .paid(payment)
-            } else if !covering.contains(said.date) {
-                dues[index].state = .paid(nil)
+        // Each its very own first: of two alike, the first one found was the other's, and what was asked of one was
+        // done to both, or to the other when only that one was here (2026-12-26). What the app writes down comes at the
+        // same second for both, and there only its series tells. Then the ones changed since.
+        // One from before may be known by another id than what the app wrote for it: only then does it look among
+        // another's, and never with some of its own here.
+        let written = Set(joinable.compactMap(\.series))
+        // The day first: comparing the amounts of years of expenses for each charge froze «Cobros» (2026-12-26).
+        let alike = dues.map { due -> [SubscriptionPayment] in
+            guard let said = due.mark?.payment else { return [] }
+            return joinable.filter {
+                abs($0.date.timeIntervalSince(said.date)) < 2 * 86_400 && said.isSame(as: $0, calendar: calendar) && !areTwo(said.date, $0.date)
+            }
+        }
+        for (isOwn, isExact) in [(true, true), (true, false), (false, true), (false, false)] {
+            for index in dues.indices where dues[index].state == nil {
+                guard let said = dues[index].mark?.payment else { continue }
+                // Its own was deleted: what is left near it is its twin's.
+                if dues[index].mark?.deleted != nil, covering.contains(said.date) { continue }
+                let id = dues[index].subscription.id.uuidString
+                func apart(_ payment: SubscriptionPayment) -> TimeInterval { abs(payment.date.timeIntervalSince(said.date)) }
+                let near = alike[index].filter {
+                    !used.contains($0.index)
+                        && ($0.series == id || !isOwn && ($0.series == nil || !$0.isKept && !written.contains(id))) && (!isExact || apart($0) < exact)
+                }
+                // One of another series, only with no other, and never of one known by itself: with its own deleted, the
+                // charge took its twin's, and that one lost it.
+                func rank(_ payment: SubscriptionPayment) -> (Int, Int, TimeInterval) {
+                    (payment.series == nil ? 0 : 1, payment.isFixed ? 1 : 0, apart(payment))
+                }
+                if let payment = near.min(by: { rank($0) < rank($1) }) {
+                    used.insert(payment.index)
+                    dues[index].state = .paid(payment)
+                } else if !isOwn, !isExact, !covering.contains(said.date) {
+                    dues[index].state = .paid(nil)
+                }
             }
         }
         func rejected(_ due: Due, _ payment: SubscriptionPayment) -> Bool {
-            (due.mark?.rejected ?? []).contains { $0.isSame(as: payment, calendar: calendar) }
+            due.mark?.payment.map { areTwo($0.date, payment.date) } == true
+                || (due.mark?.rejected ?? []).contains { $0.isSame(as: payment, calendar: calendar) }
         }
-        for index in dues.indices where dues[index].state == nil {
+        // The ones with their payment deleted go last: of two alike, that one took the payment the other had left, and
+        // the other was written down again (2026-12-26).
+        let open = dues.indices.filter { dues[$0].state == nil }
+        for index in open.filter({ dues[$0].mark?.deleted == nil }) + open.filter({ dues[$0].mark?.deleted != nil }) {
             let due = dues[index]
             guard let payment = charges.first(where: {
                 !used.contains($0.index) && calendar.isDate($0.date, inSameDayAs: due.date)

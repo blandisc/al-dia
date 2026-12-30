@@ -1,6 +1,7 @@
 import CentavoCore
 #if DEBUG
 import Foundation
+import os
 import SwiftData
 
 /// Sample data for the UI tests that photograph the app (see CentavoUITests).
@@ -8,6 +9,8 @@ import SwiftData
 ///
 /// - `-centavo-demo`: an in-memory store with a believable month.
 /// - `-centavo-empty`: an in-memory store with nothing in it (the first-launch screen).
+/// - `-centavo-portada`, with `-centavo-demo`: a full month for the web page and the store, with
+///   payments every day and charges, its shops in the app's language.
 /// - `-centavo-recuerdos`, with either: «Lo que recuerdo» starts with one corrected merchant.
 enum DemoData {
     enum DemoError: Error { case brokenStore }
@@ -29,6 +32,104 @@ enum DemoData {
         #else
         return isAsked(ProcessInfo.processInfo.arguments)
         #endif
+    }
+
+    /// `-centavo-nube <carpeta>`: a folder of the Mac in the place of iCloud, to go from one simulator to
+    /// another as from one iPhone to the next. Only in the simulator.
+    static let cloudFolder: URL? = {
+        #if targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-centavo-nube"), at + 1 < arguments.count else { return nil }
+        return URL(filePath: arguments[at + 1], directoryHint: .isDirectory)
+        #else
+        return nil
+        #endif
+    }()
+
+    /// `-centavo-sube <segundos>`: with `-centavo-nube`, how long after it is written a backup takes to be up.
+    /// `-centavo-sube-espera`: iCloud isn't sending it meanwhile, as without a network.
+    static var uploadLeft: TimeInterval {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-centavo-sube"), at + 1 < arguments.count, let takes = Double(arguments[at + 1]),
+              let name = UserDefaults.standard.string(forKey: DailyBackup.fileKey), let folder = DailyBackup.ownCloudFolder,
+              let written = try? FileManager.default.attributesOfItem(atPath: folder.appending(path: name).path(percentEncoded: false))[.modificationDate] as? Date
+        else { return 0 }
+        return max(written.addingTimeInterval(takes).timeIntervalSinceNow, 0)
+    }
+    /// `-centavo-sube-falla`: iCloud says it couldn't, meanwhile.
+    static var uploadFails: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-sube-falla") }
+    static var uploadWaits: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-sube-espera") }
+
+    /// `-centavo-respaldo-ejemplo`: «Respaldo» with iCloud and one made today, which no simulator has.
+    static var backupSample: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-respaldo-ejemplo") }
+
+    /// `-centavo-pregunta-contrasena`: whoever already had a password is asked once about iCloud.
+    static var asksPassword: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-pregunta-contrasena") }
+
+    /// `-centavo-iphone-nuevo encontrado|abriendo|llave|icloud|no-se-sabe|contrasena|otra-vez|fallo|distinto|camino`: the welcome of a
+    /// new phone with a backup in iCloud, at each of its steps, which no simulator has.
+    @MainActor static var newPhone: (URL?, NewPhone.Step)? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-centavo-iphone-nuevo"), at + 1 < arguments.count else { return nil }
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: AppClock.now) ?? AppClock.now
+        let file = URL.temporaryDirectory.appending(path: BackupRetention.fileName(for: yesterday))
+        switch arguments[at + 1] {
+        case "encontrado": return (file, .idle)
+        // Once it is back there is nothing to offer over «Hoy».
+        case "camino": return UserDefaults.standard.bool(forKey: "onboarded") ? nil : (file, .idle)
+        case "abriendo": return (file, .opening)
+        case "llave": return (file, .waitingForKey)
+        case "icloud": return (file, .waitingForCloud)
+        case "no-se-sabe": return (file, .asking)
+        case "contrasena": return (file, .needsPassword(wrong: false))
+        case "otra-vez": return (file, .needsPassword(wrong: true))
+        case "fallo": return (file, .failed(String(localized: DailyBackup.Failure.keyNeedsICloud.localizedStringResource)))
+        case "distinto": return (file, .differs(here: 1, inBackup: 812))
+        default: return nil
+        }
+    }
+
+    /// `-centavo-iphone-nuevo camino`: the whole way, with the key coming after two looks and a year of
+    /// expenses in the backup. `-centavo-llave-tarda 0`: it was here already.
+    @MainActor static var newPhoneWalk: NewPhone.World? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard isRequested, let at = arguments.firstIndex(of: "-centavo-iphone-nuevo"),
+              at + 1 < arguments.count, arguments[at + 1] == "camino" else { return nil }
+        let late = arguments.firstIndex(of: "-centavo-llave-tarda").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil } ?? 2
+        let looks = OSAllocatedUnfairLock(initialState: late)
+        var world = NewPhone.World()
+        let payload = walkPayload()
+        world.open = { _, _ in
+            guard looks.withLock({ left in defer { left -= 1 }; return left <= 0 }) else { throw DailyBackup.Failure.keyOnItsWay }
+            return (payload, "")
+        }
+        world.cloud = { .done }
+        world.password = { nil }
+        world.adopt = { _ in true }
+        return world
+    }
+
+    @MainActor private static func walkPayload() -> BackupPayload {
+        var rows: [BackupExpense] = []
+        if let store = try? makeContainer(arguments: ["-centavo-demo", "-centavo-portada"]) {
+            rows = ((try? ModelContext(store).fetch(FetchDescriptor<Expense>())) ?? []).map(\.backedUp)
+        }
+        let old = AppClock.now.addingTimeInterval(-70 * 86_400)
+        // `-centavo-pocos-gastos`: it is put back sooner than it is drawn.
+        rows += (0..<(ProcessInfo.processInfo.arguments.contains("-centavo-pocos-gastos") ? 0 : 700)).map { BackupExpense(amount: Decimal(40 + $0 % 300), date: old.addingTimeInterval(Double(-$0) * 36_000), merchant: "Mercado") }
+        return BackupPayload(createdAt: AppClock.now, writtenBy: "", expenses: rows, settings: [BudgetStore.key: .text("26000"), Subscription.key: .text(SubscriptionBook.stored)])
+    }
+
+    /// `-centavo-icloud bajando|termino|no-se-sabe`: what iCloud says of the expenses, which no simulator has.
+    static var cloudArrival: CloudArrival.State? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "-centavo-icloud"), at + 1 < arguments.count else { return nil }
+        switch arguments[at + 1] {
+        case "bajando": return .coming
+        case "termino": return .done
+        case "no-se-sabe": return .unknown
+        default: return nil
+        }
     }
 
     private static func isAsked(_ arguments: [String]) -> Bool {
@@ -66,7 +167,10 @@ enum DemoData {
                     FixedPlan.key, FixedPlan.removedKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        for key in [Subscription.key, Subscription.dismissedKey, SubscriptionBook.unreadableKey] { settings.removeObject(forKey: key) }
+        for key in [Subscription.key, Subscription.dismissedKey, SubscriptionBook.unreadableKey, ReminderChoice.key] { settings.removeObject(forKey: key) }
+        // What the walk of a new phone puts back is written where a real one is: the next walk found the last
+        // one's charges here and asked, rightly, for a copy of them first.
+        if arguments.contains("camino") { UserDefaults.standard.removeObject(forKey: Subscription.key) }
         // After the cleaning above, so it never carries over to a run without the argument.
         if arguments.contains("-centavo-recuerdos") { seedRemembered() }
         let container = try ModelContainer(
@@ -93,6 +197,12 @@ enum DemoData {
             return calendar.date(from: parts)
         }
 
+        if arguments.contains("-centavo-portada") {
+            seedCover(context, at: at)
+            try context.save()
+            return container
+        }
+
         // (day, amount, marker, merchant, card, category)
         let thisMonth: [(Int, Decimal, String, String, String?, String?)] = [
             (1, 215, "$", "Súper", "Banco azul", "Despensa"),
@@ -116,6 +226,7 @@ enum DemoData {
         context.insert(Expense(amount: 47.5, currencyMarker: "$", merchant: "Abarrotes",
                                card: "Banco azul", date: now.addingTimeInterval(-3_600), category: "Despensa",
                                rawAmount: "$47.50"))
+        WalletWatch.noteArrival(now.addingTimeInterval(-3_600))
         // A work trip that gets paid back: in the list, in no total («No cuenta»). Earlier
         // than the Abarrotes, so the list still opens on it; never yesterday.
         let trip = Expense(amount: 230, currencyMarker: "$", merchant: "Taxi", card: "Banco morado",
@@ -135,14 +246,80 @@ enum DemoData {
             context.insert(Expense(amount: amount, currencyMarker: marker, merchant: merchant,
                                    card: card, date: date, category: category))
         }
-        if arguments.contains("-centavo-cobros") { seedCharges(context, extreme: arguments.contains("-centavo-cobros-extremos")) { at(day: $0, hour: $1, monthsAgo: $2) } }
+        // `-centavo-renta-sola`: the only charge there is, one Spendiem writes down by itself.
+        if arguments.contains("-centavo-renta-sola"), let first = at(day: 10, monthsAgo: 1) {
+            let rent = Expense(amount: 2400, currencyMarker: "$", merchant: "Renta del depa", date: first, category: "Casa")
+            (rent.repeatsMonthly, rent.repeatDay, rent.fixedID, rent.repeatsThrough) = (true, 10, "renta-sola", now)
+            context.insert(rent)
+        }
+        // `-centavo-sin-lugar`: «Cine» was left without its map, and its sheet says why (LU1).
+        if arguments.contains("-centavo-sin-lugar"), let paid = at(day: 12) {
+            MainActor.assumeIsolated {
+                UserDefaults.standard.removeObject(forKey: PlaceNote.key)
+                PlaceNote(expense: min(paid, now), reason: .denied, way: .wallet).keep()
+            }
+        }
+        if arguments.contains("-centavo-cobros") { seedCharges(context, extreme: arguments.contains("-centavo-cobros-extremos"), yearly: arguments.contains("-centavo-cobros-anual")) { at(day: $0, hour: $1, monthsAgo: $2) } }
         try context.save()
         return container
     }
 
+    /// `-centavo-portada`: every day of the month and of the one before, and five charges. No real brands.
+    private static func seedCover(_ context: ModelContext, at: (_ day: Int, _ hour: Int, _ monthsAgo: Int) -> Date?) {
+        let isEnglish = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+        // Wallet already connected: without it, its notice covers part of the picture.
+        UserDefaults.standard.set(AppClock.now.timeIntervalSinceReferenceDate, forKey: WalletWatch.lastArrivalKey)
+        // (Spanish, English, category, pesos, dollars)
+        let shops: [(String, String, String, Decimal, Decimal)] = [
+            ("Cafetería La Esquina", "Corner Coffee", "Café", 78, 6.50),
+            ("Mercado del Barrio", "Neighborhood Market", "Despensa", 642, 84.20),
+            ("Taquería El Fogón", "Taco House", "Comida", 236, 31.40),
+            ("Taxi", "City Taxi", "Transporte", 128, 18.75),
+            ("Panadería Trigo", "Wheat Bakery", "Despensa", 96, 12.30),
+            ("Cine del Parque", "Park Cinema", "Salidas", 284, 38),
+            ("Farmacia Central", "Central Pharmacy", "Salud", 317, 42.90),
+            ("Fonda Lupita", "Daily Diner", "Comida", 235, 24.60),
+            ("Librería Sur", "South Books", "Salidas", 429, 57.80)
+        ]
+        let cards = isEnglish ? ["Debit", "Credit"] : ["Débito", "Crédito"]
+        for ago in 0...1 {
+            for day in 1...31 {
+                // One or two a day, never the same two together.
+                for turn in 0..<(day % 3 == 0 ? 1 : 2) {
+                    // Today is an ordinary one: over its share, it looked like «Hoy puedes gastar» was wrong.
+                    let isToday = ago == 0 && day == Calendar.current.component(.day, from: AppClock.now)
+                    let shop = shops[isToday ? turn * 4 : (day * 2 + turn * 5 + ago) % shops.count]
+                    guard let date = at(day, 9 + turn * 5, ago), date < AppClock.now,
+                          Calendar.current.component(.day, from: date) == day else { continue }
+                    context.insert(Expense(amount: isEnglish ? shop.4 : shop.3, currencyMarker: "$", merchant: isEnglish ? shop.1 : shop.0,
+                                           card: cards[(day + turn) % 2], date: date, category: shop.2))
+                }
+            }
+        }
+        // (Spanish, English, icon, color, day, pesos, dollars)
+        let charges: [(String, String, String, Int, Int, Decimal, Decimal)] = [
+            ("Música", "Music", "music.note", 1, 3, 129, 11.99),
+            ("Gimnasio", "Gym", "dumbbell", 7, 8, 650, 45),
+            ("Internet", "Internet", "wifi", 5, 15, 499, 60),
+            ("Películas", "Movies", "play.rectangle", 6, 27, 249, 15.99),
+            ("Nube", "Cloud storage", "cloud", 2, 29, 49, 2.99)
+        ]
+        let list = charges.compactMap { spanish, english, icon, color, day, pesos, dollars -> Subscription? in
+            guard let first = at(day, 12, 2) else { return nil }
+            let name = isEnglish ? english : spanish, amount = isEnglish ? dollars : pesos
+            for ago in 0...2 {
+                guard let date = at(day, 8, ago), date < AppClock.now else { continue }
+                context.insert(Expense(amount: amount, currencyMarker: "$", merchant: name, card: cards[0], date: date, category: "Suscripciones"))
+            }
+            return Subscription(name: name, icon: icon, color: color,
+                                terms: .init(from: first, amount: amount, currency: isEnglish ? "USD" : "MXN", first: first, day: day))
+        }
+        settings.set(Subscription.encode(list), forKey: Subscription.key)
+    }
+
     /// `-centavo-cobros`, with `-centavo-demo`: subscriptions of every kind (paid, to come, two the
     /// same day, dollars, estimated, one to check) and a payment that repeats without being one.
-    private static func seedCharges(_ context: ModelContext, extreme: Bool, at: (_ day: Int, _ hour: Int, _ monthsAgo: Int) -> Date?) {
+    private static func seedCharges(_ context: ModelContext, extreme: Bool, yearly: Bool, at: (_ day: Int, _ hour: Int, _ monthsAgo: Int) -> Date?) {
         // (name, icon, color, day, amount, currency, every N months, estimated)
         var all: [(String, String, Int, Int, Decimal, String, Int, Bool)] = [
             ("Gimnasio Roble", "dumbbell", 7, 1, 650, "MXN", 1, false),
@@ -154,6 +331,8 @@ enum DemoData {
             ("Lecturas", "book", 3, 28, 119, "MXN", 1, false),
             ("Luz", "bolt", 0, 28, 640, "MXN", 2, true),
         ]
+        // `-centavo-cobros-anual`: one from before the notices, that «Cobros» suggests.
+        if extreme || yearly { all.append(("Dominio web", "globe", 5, 20, 389, "MXN", 12, false)) }
         // `-centavo-cobros-extremos`: a long name with a long amount, and four charges the same day.
         if extreme {
             all += [("Colegiatura Instituto del Valle", "graduationcap", 2, 28, 128_450.90, "MXN", 1, false),
@@ -179,7 +358,9 @@ enum DemoData {
                 context.insert(Expense(amount: amount, currencyMarker: currency == "MXN" ? "$" : currency, merchant: name,
                                        card: "Banco azul", date: date, category: "Suscripciones"))
             }
-            return Subscription(name: name, icon: icon, color: color,
+            // The same id every time: a notice sent from outside can say which one it opens.
+            let id = UUID(uuidString: String(format: "00000000-0000-0000-0000-%06d%06d", every, day * 100 + color)) ?? UUID()
+            return Subscription(id: id, name: name, icon: icon, color: color,
                                 terms: .init(from: first, amount: amount, currency: currency, estimated: estimated,
                                              rule: .months(every), first: first, day: day))
         }

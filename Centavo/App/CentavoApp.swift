@@ -8,8 +8,12 @@ struct CentavoApp: App {
         TicketFont.register()
         TicketFont.dressSegmentedControls()
         TicketFont.dressSearchFields()
+        // Before the store is asked: what only this iPhone knows (Wallet), and whether it is a new one.
+        if Store.syncsBudget { ThisPhone.start() }
         if Store.syncsBudget { BudgetSync.start() }
         WidgetBridge.start()
+        ChargeNotices.start()
+        NewsShelf.start()
         DailyBackup.warmOwnCloud()
         #if DEBUG
         // The UI tests wait for every animation to settle; without them each step is quicker.
@@ -43,7 +47,10 @@ struct CentavoApp: App {
             }
             .preferredColorScheme(.dark)
             .tint(Theme.brass)
-            .onChange(of: scenePhase, initial: true) { _, phase in retryAfterIntent(phase) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                retryAfterIntent(phase)
+                if phase == .active { ChargeNotices.refresh(again: true) }
+            }
         }
     }
 

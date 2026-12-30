@@ -44,6 +44,18 @@ struct FixedPlan: Codable, Hashable, Identifiable {
 
     static var saved: [FixedPlan] { decode(PairedSave.read(key, from: .standard)) }
 
+    /// An old list can still be here after the separate removal record was saved.
+    /// Apply the same rule as sync, without dating the removal again. A plan made
+    /// again after removal is a new request, even if an identical expense exists.
+    static func discardRemoved() {
+        let list = PairedSave.read(key, from: .standard)
+        guard !list.isEmpty, list != "[]" else { return }
+        let gone = removed(PairedSave.read(removedKey, from: .standard))
+        guard !gone.isEmpty else { return }
+        let left = join(mine: "", remote: list, removed: gone)
+        if left != list { PairedSave.write(left, to: key, in: .standard) }
+    }
+
     /// The ones that started or were deleted, and when, synced: with the list alone, one another
     /// phone hadn't heard of looked the same as one it had taken away.
     static let removedKey = "fijosQuitados"

@@ -24,7 +24,7 @@ import Testing
     /// Café is 3 % of the month: drawn to scale it would be a sliver nobody can tap.
     @Test func everyBlockCanBeTapped() {
         for tile in ShareMosaic.layout(october, width: 354, height: 150) {
-            #expect(tile.width >= 44 && tile.height >= 44, "\(tile)")
+            #expect(meetsTapMinimum(tile.width) && meetsTapMinimum(tile.height), "\(tile)")
         }
     }
 

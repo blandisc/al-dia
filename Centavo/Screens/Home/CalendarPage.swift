@@ -8,6 +8,7 @@ import SwiftUI
 /// its own color is only what is to come. What was already charged is drawn in the cell's own ink
 /// with a check, and what needs a look, with a «?».
 struct CalendarPage: View {
+    @Environment(\.guideDayTouch) private var guideDay
     let model: MonthCalendar
     /// Its first day. Another month is another grid: what was open or lit on this one never shows on it.
     let month: Date
@@ -121,6 +122,7 @@ struct CalendarPage: View {
                                             charges: charges[day.number] ?? [], showsCharges: !charges.isEmpty)
                                 }
                                 .dayStyle(isComing: isComing)
+                                .guideTouch(guideDay == day.number)
                                 // The ring is drawn outside the cell: over its neighbours, not under.
                                 .zIndex(day.isToday ? 1 : 0)
                                 // A day that has not come has nothing to show.

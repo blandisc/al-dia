@@ -1,6 +1,6 @@
 import Foundation
 
-/// The welcome's «¿Ya usabas Al día? Restaurar un respaldo» (2026-11-19): the welcome counts as
+/// The welcome's «¿Ya usabas Spendiem? Restaurar un respaldo» (2026-11-19): the welcome counts as
 /// done only if a restore worked after it was left for Ajustes › Respaldo. Cancelled or failed,
 /// it comes back on the next launch.
 public enum WelcomeRestore {

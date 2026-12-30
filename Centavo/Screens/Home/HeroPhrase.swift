@@ -33,7 +33,7 @@ struct HeroPhrase: View {
         if pace.isOverToday {
             if let each = pace.perDayToClose {
                 let daily = wholeMoney(each)
-                return (AttributedString(localized: "Te quedan **\(left)** de \(budget). Con **\(daily)** al día llegas a fin de mes."),
+                return (AttributedString(localized: "Te quedan **\(left)** de \(budget). Con **\(daily)** por día llegas a fin de mes."),
                         Theme.ink, "te-quedan")
             }
             return (AttributedString(localized: "Te quedan **\(left)** de \(budget)."), Theme.ink, "te-quedan")
@@ -102,15 +102,6 @@ extension AttributedString {
         var result = self
         while let dot = result.range(of: " · ") {
             result.replaceSubrange(dot, with: AttributedString("\n"))
-        }
-        return result
-    }
-
-    /// The app's name never breaks between two lines.
-    func keepingNameWhole() -> AttributedString {
-        var result = self
-        while let name = result.range(of: "Al día") {
-            result.replaceSubrange(name, with: AttributedString("Al\u{00A0}día"))
         }
         return result
     }

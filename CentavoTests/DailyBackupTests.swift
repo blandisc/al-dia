@@ -24,8 +24,10 @@ final class DailyBackupTests: XCTestCase {
         expense.longitude = -100.316_113
         expense.placeName = "San Pedro"
         expense.repeatsMonthly = true
-        expense.repeatsThrough = Date(timeIntervalSinceReferenceDate: 783_000_000)
+        // Más allá de hoy: al restaurar se anota lo que ya tocaba, y esta fecha avanzaría.
+        expense.repeatsThrough = Date(timeIntervalSinceReferenceDate: 4_000_000_000)
         expense.repeatDay = 31
+        expense.fixedID = "la-serie"
         expense.repeatRule = "cada-2-meses"
         expense.isRepeat = false
         expense.displayName = "Taquería El Güero"
@@ -353,6 +355,38 @@ final class DailyBackupAsideTests: XCTestCase {
         XCTAssertEqual(try count(in: today), 4)
         XCTAssertEqual(try backUp(4, at: at(11, 21)).aside, nil, "La noche siguiente ya es normal")
         XCTAssertEqual(try names().filter { $0.contains("reemplazado") }, [replaced], "Y no se copia otra vez")
+    }
+
+    // MARK: The files from before 2026-12-26, with the app's old name
+
+    private func leaveOld(_ day: Int, _ count: Int) throws -> String {
+        let name = String(format: "al-dia-2026-11-%02d.aldia", day)
+        try BackupSeal.seal(payload(count, at: at(day, 9)), password: password, rounds: 1_000).write(to: folder.appending(path: name))
+        return name
+    }
+
+    /// The day of the update, and the nights after: the new file goes next to the old ones, which stay
+    /// as they were and can still be opened. An iPhone still on 454 writes the same names, so this is
+    /// that case too.
+    func testTheNewNameNeverTouchesTheOldFiles() throws {
+        let yesterday = try leaveOld(9, 7), morning = try leaveOld(10, 8)
+        let before = try [yesterday, morning].map { try Data(contentsOf: folder.appending(path: $0)) }
+        XCTAssertEqual(try backUp(8, at: at(10, 21)), DailyBackup.Written(name: "spendiem-2026-11-10.spendiem", aside: nil))
+        XCTAssertEqual(try backUp(9, at: at(11, 21)), DailyBackup.Written(name: "spendiem-2026-11-11.spendiem", aside: nil))
+        XCTAssertEqual(try names(), [yesterday, morning, "spendiem-2026-11-10.spendiem", "spendiem-2026-11-11.spendiem"].sorted())
+        XCTAssertEqual(try [yesterday, morning].map { try Data(contentsOf: folder.appending(path: $0)) }, before)
+        XCTAssertEqual(try count(in: morning), 8, "El de antes se abre igual")
+    }
+
+    /// An old file still protects: far fewer than what it has goes apart.
+    func testFarFewerThanAnOldFileGoesApart() throws {
+        let old = try leaveOld(10, 20)
+        let written = try backUp(4, at: at(10, 21))
+        XCTAssertEqual(written.aside?.there, 20)
+        XCTAssertEqual(written.aside?.day, "2026-11-10")
+        XCTAssertEqual(try backUp(4, at: at(10, 21, 5), trustingThisPhone: true).name, "spendiem-2026-11-10.spendiem")
+        XCTAssertEqual(try count(in: old), 20)
+        XCTAssertEqual(try count(in: BackupRetention.replacedName(for: at(10, 21, 5))), 20, "Y queda su copia para siempre")
     }
 
     /// The copy of the backup that had more can't be made (its name is taken): nothing is

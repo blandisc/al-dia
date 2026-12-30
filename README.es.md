@@ -5,7 +5,7 @@
 </p>
 
 <h1 align="center">Spendiem</h1>
-<p align="center">Esta copia 0.1.0 todavía muestra Al día. La carpeta de la app y el proyecto de Xcode conservan el nombre Centavo.</p>
+<p align="center">La carpeta de la app y el proyecto de Xcode conservan el nombre Centavo.</p>
 <p align="center"><strong>Sabe en qué se va tu dinero.</strong></p>
 <p align="center">Un diario de gastos para iPhone. Sin hojas de cálculo y sin la clave de tu banco.</p>
 <p align="center">iOS 26 o posterior · SwiftUI · Español e inglés</p>

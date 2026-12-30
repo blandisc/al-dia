@@ -8,6 +8,7 @@ struct RepeatSection: View {
     @Binding var how: HowNoted
     @Binding var rule: RepeatRule
     @Binding var takesEarlier: Bool
+    @Binding var notice: NoticeChoice
     let facts: Facts
 
     /// What the sheet knows of the expense, as it is being typed.
@@ -54,13 +55,18 @@ struct RepeatSection: View {
             }
         } footer: {
             if repeats, let name = facts.takenName {
-                WarningText("Ya tienes un cobro que se llama «\(name)». Si es el mismo, apaga «Se repite» aquí para no apartarlo dos veces.")
+                WarningText("Ya tienes un cobro que se llama «\(name)». Si es el mismo, apaga «Se repite» aquí para no tenerlo dos veces.")
                     .accessibilityIdentifier("cobro-ya-existe")
             }
         }
         .listRowBackground(Theme.surface)
         if repeats {
             HowNotedSection(how: $how, takesEarlier: $takesEarlier, rule: rule, facts: facts)
+            // Money back is not charged.
+            if !facts.isRefund {
+                NoticeSection(notice: $notice, rule: rule, anchor: facts.anchor, day: facts.day)
+                    .id(NoticeSection.row)
+            }
         }
     }
 }
@@ -100,7 +106,7 @@ struct HowNotedSection: View {
                 HintText(hint)
                 if let first = facts.firstCharge, facts.isRefund || how == .alone {
                     // The original is the first charge too: its amount is that charge's.
-                    let day = first.formatted(.dateTime.day().month(.wide).locale(Locale.current))
+                    let day = first.formatted(.dateTime.day().month(.wide).locale(Locale.current).sayingYear(of: first))
                     HintText("Cambiar el monto cambia también el primer cobro, del \(day). Para un aumento, deja de repetir este y agrega uno nuevo.")
                 }
             }

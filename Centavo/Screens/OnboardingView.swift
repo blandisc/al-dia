@@ -3,11 +3,11 @@ import SwiftData
 import SwiftUI
 
 /// Where the welcome goes when it closes. `landed`: it already turned into «Hoy», which is under
-/// it. `restore`: «¿Ya usabas Al día? Restaurar un respaldo» on its first page, to Ajustes ›
-/// Respaldo with nothing saved (2026-11-19).
-enum OnboardingExit { case home, landed, tutorial, restore }
+/// it. `restore`: «¿Ya usabas Spendiem? Restaurar un respaldo» on its first page, to Ajustes ›
+/// Respaldo with nothing saved (2026-11-19). `recovered`: a new iPhone that already has what it had (CI-1).
+enum OnboardingExit { case home, landed, useGuide, restore, backups, recovered }
 
-/// The first time Al día opens empty. One boleto goes along the whole way (O1 to O8, 2026-12-23):
+/// The first time Spendiem opens empty. One boleto goes along the whole way (O1 to O8, 2026-12-23):
 /// the caption, the figure and the month's days stay in their place, as «Hoy» has them, and only
 /// what they say changes.
 ///
@@ -44,6 +44,8 @@ struct OnboardingView: View {
     @State private var landedFixed: [FixedDraft] = Self.sampleFixed
     /// The fixed expense being added, in its sheet.
     @State private var adding: FixedStart?
+    @State private var removing: FixedDraft?
+    @State private var budgetTitleClipped = false
     @State private var added = 0
     /// Saved once, whichever way it ends: saving twice would log the fixed expenses twice.
     @State private var saved = false
@@ -59,6 +61,9 @@ struct OnboardingView: View {
     /// payment came in, and the last page no longer promises the figure «Hoy» will show.
     @State private var rowsSaved = 0
     @State private var showingGuide = false
+    /// What this iCloud account has for a new iPhone, and the sheet that brings it (CI-1).
+    @State private var phone = NewPhone.shared
+    @State private var recovering = false
     /// A page is coming in: a second tap on the same button waits for it (2026-11-18: a quick
     /// double tap on «Empezar» skipped «Tu mes», because the button stays put between pages).
     @State private var moving = false
@@ -67,9 +72,14 @@ struct OnboardingView: View {
     @State private var headingEnd: CGFloat = 0
     @State private var stageEnd: CGFloat = 0
     @State private var inSight: CGFloat = 0
+    @State private var barTop: CGFloat = 0
+    @State private var walletLineHeight: CGFloat = 0
+    @State private var amountsEnd: CGFloat = 0
     /// The closed iPhone Duo: a little less air on every step, so nothing to tap ends under the
     /// button. Read without the keyboard, or the page would jump as it comes and goes.
     @State private var isShort = false
+    /// Two columns never are: `isShort` stayed as the single page had measured it, before the fold was read.
+    private var isTight: Bool { isShort && fold == nil }
     /// Where the open iPhone Duo folds: the drawing on one side, the words and the button on the
     /// other (D3, 2026-12-23). `nil`, one column.
     @State private var fold: CGFloat?
@@ -102,6 +112,8 @@ struct OnboardingView: View {
         var landed = 0
         var notice: SamplePayment?
         var flies = false
+        /// Nothing left to play.
+        var isOver = false
     }
 
     /// The four steps and the end.
@@ -155,9 +167,32 @@ struct OnboardingView: View {
         .sheet(item: $adding) { start in
             FixedDraftSheet(start: start, currency: currency, stamped: Set(fixed.map(\.day)), add: addFixed)
         }
+        .confirmsRemoval(of: $removing, question: { item in
+            TicketQuestion(title: String(localized: "¿Borrar este cobro?"),
+                           figure: item.amount.formatted(currencyStyle(currency).precision(.fractionLength(2))),
+                           name: item.name, detail: dayText(item.day), verb: String(localized: "Quitar"))
+        }, onConfirm: removeFixed)
         // The guide right here (O6): it closes on the welcome's end, connected or not.
         .sheet(isPresented: $showingGuide, onDismiss: guideClosed) { SetupGuideView() }
+        .sheet(isPresented: $recovering) {
+            RecoverSheet(phone: phone) { finish(.recovered) } openBackups: { phone.leave(); finish(.backups) }
+        }
+        .modifier(RestoreOutcomeAlert(isTaken: recovering || showingGuide || adding != nil))
+        .task { await phone.lookForBackup() }
+        .task { await noticeExpenses() }
     }
+
+    /// iCloud brought the expenses with the first page still up: there is nothing to welcome.
+    private func noticeExpenses() async {
+        guard Store.syncsBudget else { return }
+        while !Task.isCancelled, page == 0 {
+            if !recovering, !moving, ((try? context.fetchCount(FetchDescriptor<Expense>())) ?? 0) > 0 { return finish(.recovered) }
+            try? await Task.sleep(for: Theme.Motion.Restore.expensesLook)
+        }
+    }
+
+    /// The day of the backup found, over the button that brings it.
+    private var foundLine: String? { page == 0 ? phone.foundLine : nil }
 
     private var content: some View {
         // A stack, so folding the phone doesn't play the page over (`task`).
@@ -171,7 +206,14 @@ struct OnboardingView: View {
         }
         .readsFold($fold)
         .background(Theme.background.ignoresSafeArea())
-        .task(id: page) { await play() }
+        .onChange(of: still) { _, stopped in
+            guard stopped else { return }
+            rollTask?.cancel()
+            rolling = nil
+            flying = nil
+            if isExample { finishExample() }
+        }
+        .task(id: Playing(page: page, isCovered: recovering)) { await play() }
     }
 
     private var onePage: some View {
@@ -188,16 +230,25 @@ struct OnboardingView: View {
             .walletNotice(still ? nil : scene.notice, currency: currency, flies: scene.flies)
             .fixedFlight(flying.map { "\($0.name) \(whole($0.amount))" }, flies: fixedFlies)
             .padding(.horizontal, Theme.Space.screen)
-            .padding(.top, becoming ? Theme.Space.s : isShort ? Theme.Space.l : Theme.Space.xl)
-            .padding(.bottom, Theme.Space.xl)
+            .padding(.top, becoming ? Theme.Space.s : isShort || budgetFocused ? Theme.Space.l : Theme.Space.xl)
+            .padding(.bottom, budgetFocused ? Theme.Space.s : Theme.Space.xl)
             .coordinateSpace(.named(Self.space))
         }
         .scrollPosition($scroll)
         .onScrollGeometryChange(for: CGFloat.self, of: roomInSight) { _, room in
             inSight = room
-            if !budgetFocused, room > 0 { isShort = room < Theme.Size.shortWelcome }
+            if !budgetFocused, room > 0 { isShort = room - Theme.Space.xl < Theme.Size.shortWelcome }
         }
-        .onChange(of: figureLeads) { _, leads in leadWithFigure(leads) }
+        // The keyboard can also scroll the field on its own, even on a tall phone.
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > Theme.Space.l
+        } action: { _, clipped in budgetTitleClipped = clipped }
+        .onChange(of: budgetText.isEmpty) { _, _ in
+            if budgetFocused && !figureLeads { scroll.scrollTo(edge: .top) }
+        }
+        .onChange(of: figureLeads ? headingEnd - airOverFigure : nil) { _, offset in
+            leadWithFigure(offset != nil)
+        }
         // Going up hides the system bar, and what it gave back stayed empty over the figure while
         // the button cut the amounts in half (2026-12-23): up again by that much.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, _ in
@@ -207,8 +258,11 @@ struct OnboardingView: View {
         .scrollIndicatorsFlash(onAppear: true)
         // «Ahora no» was gone from «Tu mes» on (2026-12-23). The bar gives way only before, where
         // the page goes up to the figure over the keyboard and needs its room.
-        .keepsNavigationBar(page > 1)
-        .safeAreaInset(edge: .bottom) {
+        .keepsNavigationBar(page != 1 || !budgetFocused)
+        // What goes on under the bar fades into it, as over «Guardar»: a straight cut had nothing
+        // saying there was more (2026-11-18, 2026-12-23).
+        // Not over the keyboard: the line right above it is all there is to read.
+        .bottomBar(fades: !budgetFocused) {
             bottomBar.opacity(becoming ? Theme.Opacity.hidden : Theme.Opacity.visible)
         }
     }
@@ -252,7 +306,7 @@ struct OnboardingView: View {
         }
     }
 
-    private var showsStage: Bool { !(page == pages - 1 && foundInICloud) }
+    private var showsStage: Bool { !(page == pages - 1 && (foundInICloud || saveFailed)) }
     /// What «Hoy» doesn't have goes as the welcome turns into it.
     private var asideOpacity: Double { becoming ? Theme.Opacity.hidden : Theme.Opacity.visible }
 
@@ -280,7 +334,12 @@ struct OnboardingView: View {
     /// What the page has left for the drawing of a payment and its line; `nil`, as tall as it is.
     private var artRoom: CGFloat? {
         guard fold == nil, !typeSize.isAccessibilitySize, inSight > 0, stageEnd > 0 else { return nil }
-        return max(inSight - stageEnd - Theme.Space.l - Theme.Space.xl, Theme.Size.tapTarget)
+        return inSight - stageEnd - (isTight ? Theme.Space.s : Theme.Space.l) - Theme.Space.xl
+    }
+
+    private var showsPaymentArt: Bool {
+        guard let artRoom else { return true }
+        return walletLineHeight > 0 && artRoom >= Theme.Size.stageArtLeast + Theme.Space.l + walletLineHeight
     }
 
     private var stepBar: some View {
@@ -294,7 +353,7 @@ struct OnboardingView: View {
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Signature("al día", spoken: "Al día").clearOfFold(fold)
+            Signature("spendiem", spoken: "Spendiem").clearOfFold(fold)
         }
         // The condition outside the item (2026-11-19): an item left empty may keep its
         // glass capsule in iOS 26.
@@ -335,9 +394,15 @@ struct OnboardingView: View {
 
     /// The one wide button that moves on, and under it the other way. The first page: restoring a
     /// backup. Wallet's page: «Ahora no», down here like every page so it never falls under the
-    /// fold with large text. The end: «Cómo funciona».
+    /// fold with large text. The end: «Cómo usar Spendiem».
     private var bottomBar: some View {
         VStack(spacing: Theme.Space.xxs) {
+            if let foundLine {
+                NoteText(foundLine, color: Theme.ink)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, Theme.Space.xs)
+                    .accessibilityIdentifier("bienvenida-respaldo")
+            }
             Button {
                 guard !moving, adding == nil else { return }
                 budgetFocused = false
@@ -347,28 +412,31 @@ struct OnboardingView: View {
             }
             .ticketProminent()
             .accessibilityIdentifier(page == 3 ? "bienvenida-configurar" : "bienvenida-siguiente")
-            // One goes before the other comes: «Ahora no» was read over «Cómo funciona» (2026-12-24).
+            // One goes before the other comes: «Ahora no» was read over «Cómo usar Spendiem» (2026-12-24).
             secondary
                 .id(page)
                 .transition(still ? .identity : .storyChange)
         }
         .padding(.horizontal, Theme.Space.screen)
-        .padding(.vertical, Theme.Space.s)
-        // What goes on under the bar fades into it, as over «Guardar»: a straight cut had nothing
-        // saying there was more (2026-11-18, 2026-12-23).
-        // Not over the keyboard: the line right above it is all there is to read.
-        .background { BottomBarBacking(fades: !budgetFocused) }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
     }
 
     @ViewBuilder private var secondary: some View {
         switch page {
+        case 0 where phone.found != nil:
+            SecondaryButton("Empezar de cero", identifier: "bienvenida-de-cero") {
+                guard !moving else { return }
+                phone.finish()
+                go(to: 1)
+            }
+            .accessibilityHint("No se borra el respaldo que encontramos")
         case 0:
-            // Whoever already used Al día (a new iPhone without iCloud, a reinstall) goes straight
+            // Whoever already used Spendiem (a new iPhone without iCloud, a reinstall) goes straight
             // to restoring their backup (2026-11-19). Nothing is saved: a budget, a currency or a
             // fixed expense written now is what a restore would then have to weigh against the
             // backup's. The welcome counts as done only once the restore works
             // (`finishWelcomeRestore`); cancelled or failed, it comes back on the next launch.
-            SecondaryButton("¿Ya usabas Al día? Restaurar un respaldo", identifier: "bienvenida-restaurar") {
+            SecondaryButton("¿Ya usabas Spendiem? Restaurar un respaldo", identifier: "bienvenida-restaurar") {
                 guard !moving else { return }
                 finish(.restore)
             }
@@ -379,7 +447,10 @@ struct OnboardingView: View {
                 save(); go(to: pages - 1)
             }
         case pages - 1:
-            SecondaryButton("Cómo funciona", identifier: "bienvenida-tutorial") { finish(.tutorial) }
+            SecondaryButton("Cómo usar Spendiem", identifier: "bienvenida-guia") {
+                guard !moving else { return }
+                finish(.useGuide)
+            }
         default:
             // Its room, so the wide button stays under the thumb from page to page (2026-12-23).
             // Not over the keyboard, where there is none to spare.
@@ -389,6 +460,7 @@ struct OnboardingView: View {
 
     private var primaryTitle: String {
         switch page {
+        case 0 where phone.found != nil: return String(localized: "Recuperar mis gastos")
         case 0: return String(localized: "Empezar")
         case 3: return String(localized: "Conectar Wallet")
         case pages - 1: return String(localized: "Ver mi día")
@@ -399,6 +471,7 @@ struct OnboardingView: View {
 
     private func primaryAction() {
         switch page {
+        case 0 where phone.found != nil: recovering = true
         case 3:
             // Saved before the guide: the first payment can arrive while it is open.
             save(); showingGuide = true
@@ -467,6 +540,9 @@ struct OnboardingView: View {
     /// Plays the page's example once. Still (reduced motion, Low Power Mode, tests), its end is
     /// what is drawn from the first frame (`landed`), and nothing plays.
     private func play() async {
+        // Under «Recuperar mis gastos» nothing else moves; behind it, the example is already done.
+        guard !recovering else { return finishExample() }
+        guard !scene.isOver else { return }
         // The last page can be the first one drawn (screenshots): saved all the same.
         if page == pages - 1 { save() }
         let step = page
@@ -488,13 +564,21 @@ struct OnboardingView: View {
         }
     }
 
+    private struct Playing: Hashable {
+        let page: Int, isCovered: Bool
+    }
+
+    private func finishExample() {
+        Theme.Motion.instantly { scene = Example(opened: true, landed: page == 0 ? WelcomeSample.coming.count : 1, isOver: true) }
+    }
+
     /// Wallet's notice drops in, flies into today, the figure goes down.
     private func land(_ payment: SamplePayment, on step: Int) async -> Bool {
-        guard !still else { return false }
+        guard !still, !scene.isOver else { return false }
         withAnimation(Theme.Motion.Onboarding.noticeIn) { scene.notice = payment }
-        guard await pause(Theme.Motion.Onboarding.noticeShown, on: step) else { return false }
+        guard await pause(Theme.Motion.Onboarding.noticeShown, on: step), !scene.isOver else { return false }
         withAnimation(Theme.Motion.Onboarding.fly) { scene.flies = true }
-        guard await pause(Theme.Motion.Onboarding.flight, on: step) else { return false }
+        guard await pause(Theme.Motion.Onboarding.flight, on: step), !scene.isOver else { return false }
         Theme.Motion.instantly { scene.notice = nil; scene.flies = false }
         withAnimation(Theme.Motion.Onboarding.land) { scene.landed += 1 }
         landings += 1
@@ -526,16 +610,17 @@ struct OnboardingView: View {
                 homeHead
             } else {
                 // The tallest title holds the room, so the figure under it never moves between
-                // steps. Not with accessibility text, where it would only push things down.
-                if !typeSize.isAccessibilitySize {
+                // steps. Not with accessibility text, where it would only push things down, nor on the
+                // open iPhone Duo, with no figure under it: English left a hole there (2026-12-26).
+                if fold == nil, !typeSize.isAccessibilitySize {
                     ForEach(0..<pages, id: \.self) { titleText(Self.titles[$0]).hidden() }
                 }
-                titleText(Self.titles[page])
+                titleText(page == pages - 1 && saveFailed ? Self.labels[2] : Self.titles[page])
                     // The example's notice comes in over it.
                     // The page went up to the figure: half a line showed under the steps.
-                    .opacity(noticeCoversTitle || figureLeads ? Theme.Opacity.hidden : Theme.Opacity.visible)
+                    .opacity(hidesTitle ? Theme.Opacity.hidden : Theme.Opacity.visible)
                     // Back in as it went: the notice lands at once, and the title popped in with it.
-                    .animation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion), value: noticeCoversTitle || figureLeads)
+                    .animation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion), value: hidesTitle)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)
                     .id(page)
@@ -543,7 +628,7 @@ struct OnboardingView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.bottom, isShort ? Theme.Space.l : Theme.Space.xxl)
+        .padding(.bottom, isTight || budgetFocused ? Theme.Space.l : Theme.Space.xxl)
     }
 
     /// «Hoy»'s own head, in its place.
@@ -556,7 +641,11 @@ struct OnboardingView: View {
             .transition(.opacity)
     }
 
-    private var noticeCoversTitle: Bool { fold == nil && page == 0 && scene.notice != nil }
+    private var hidesTitle: Bool {
+        guard fold == nil else { return false }
+        if page == 1 { return budgetFocused && budgetTitleClipped }
+        return !still && scene.notice != nil && (page == 0 || !showsPaymentArt)
+    }
 
     private static let titles: [String] = [
         String(localized: "¿Cuánto puedes gastar hoy?"), String(localized: "¿Cuánto quieres gastar al mes?"),
@@ -573,7 +662,8 @@ struct OnboardingView: View {
 
     private var stage: some View {
         MonthStage(caption: caption, days: days, outlined: today, wait: ticketWait,
-                   landing: flying.map { min($0.day, Self.daysInMonth) }, landings: landings, glints: glints) {
+                   landing: flying.map { min($0.day, Self.daysInMonth) }, landings: landings, glints: glints,
+                   ticketSpacing: page == 1 ? Theme.Space.s : Theme.Space.xxl) {
             corner
         } figure: {
             if page == 1 {
@@ -582,7 +672,9 @@ struct OnboardingView: View {
                 stageFigure
             }
         } phrase: {
-            if becoming, let homePace {
+            if amountsByField {
+                quickAmounts.padding(.top, Theme.Space.xxs)
+            } else if becoming, let homePace {
                 HeroPhrase(pace: homePace, isCurrentMonth: true, wholeMoney: whole)
                     .transition(.opacity)
             }
@@ -645,7 +737,8 @@ struct OnboardingView: View {
             } label: {
                 CurrencyMenuLabel(code: currency)
                     .padding(.leading, Theme.Space.m)
-                    .contentShape(Rectangle().inset(by: -Theme.Space.m))
+                    .frame(minWidth: Theme.Size.tapTarget, minHeight: Theme.Size.tapTarget)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Moneda")
             .accessibilityValue(CurrencyPreference.spoken(currency))
@@ -757,7 +850,7 @@ struct OnboardingView: View {
             default: doneNotes
             }
         }
-        .padding(.top, figureLeads || isShort ? Theme.Space.s : Theme.Space.l)
+        .padding(.top, budgetFocused || isTight ? Theme.Space.s : Theme.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(becoming ? Theme.Opacity.hidden : Theme.Opacity.visible)
         .id(page)
@@ -766,7 +859,7 @@ struct OnboardingView: View {
 
     /// The one line under the boleto.
     private func line(_ text: AttributedString) -> some View {
-        Text(text.keepingNameWhole())
+        Text(text)
             .font(.ticket(.callout))
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -795,23 +888,24 @@ struct OnboardingView: View {
     }
 
     /// iOS 26's automation fires only for payments made by holding the iPhone up.
-    private var welcomeLine: String {
-        if ShortcutsVersion.isIOS27 {
-            return String(localized: "Cada pago con Apple Pay se anota solo. Tú solo miras la cifra.")
-        }
-        return String(localized: "Cada pago que haces acercando el iPhone se anota solo. Tú solo miras la cifra.")
-    }
+    private var welcomeLine: String { CaptureCopy.connectOnce }
+
+    /// With the keypad up on a short page, put the choices before the month's drawing.
+    /// The empty field and its choices then travel together, even as the bars settle.
+    private var amountsByField: Bool { figureLeads && budget == nil }
 
     private var budgetChoices: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
+        VStack(alignment: .leading, spacing: budgetFocused ? Theme.Space.s : Theme.Space.l) {
             // The keypad leaves room for one of the two: the amounts to tap while nothing is
             // written, and what each day gets as it is typed. On a short iPhone only that one:
             // the other showed cut in half behind the button.
-            if budgetFocused, budget != nil {
+            if budgetFocused, typeSize.isAccessibilitySize {
+                perDay
+            } else if budgetFocused, budget != nil {
                 perDay
                 if !figureLeads { quickAmounts }
             } else {
-                quickAmounts
+                if !amountsByField { quickAmounts }
                 perDay
             }
         }
@@ -833,7 +927,7 @@ struct OnboardingView: View {
             let over = whole(excess)
             return AttributedString(localized: "Tus cobros pasan el presupuesto por \(over).")
         }
-        let text = AttributedString(localized: "Son **\(whole(daily))** al día. Incluye tu renta y tus otros pagos fijos.")
+        let text = AttributedString(localized: "Son **\(whole(daily))** por día. Incluye tu renta y tus otros pagos fijos.")
         return text.strongParts()
     }
 
@@ -843,8 +937,11 @@ struct OnboardingView: View {
     }
 
     private var quickAmounts: some View {
-        // They wrap to a second line with a large text size instead of running off the edge.
-        WrapLayout(spacing: Theme.Space.s) {
+        // Measure every row after the daily amount wraps. Keep their space while hidden so
+        // the scroll position (and therefore the measurement) never depends on visibility.
+        let inset = fold == nil ? Theme.Space.s : Theme.Space.none
+        let visible = !budgetFocused || (amountsEnd > 0 && amountsEnd <= barTop - inset)
+        return WrapLayout(spacing: Theme.Space.s) {
             ForEach(suggestions, id: \.self) { value in
                 TicketChip("\((value / 1_000).formatted()) mil", selected: budget == value) {
                     pick(value)
@@ -852,6 +949,10 @@ struct OnboardingView: View {
                 .accessibilityLabel(value.formatted(currencyStyle(currency).precision(.fractionLength(0))))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { amountsEnd = $0 }
+        .opacity(visible ? Theme.Opacity.visible : Theme.Opacity.hidden)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
         .sensoryFeedback(.selection, trigger: budget)
     }
 
@@ -868,7 +969,7 @@ struct OnboardingView: View {
     ]
 
     private var fixedChoices: some View {
-        VStack(alignment: .leading, spacing: isShort ? Theme.Space.s : Theme.Space.l) {
+        VStack(alignment: .leading, spacing: isTight ? Theme.Space.s : Theme.Space.l) {
             line(fixedLine)
                 .id(fixedLine)
                 .transition(still ? .identity : .storyChange)
@@ -906,16 +1007,23 @@ struct OnboardingView: View {
     }
 
     /// The drawing takes the room there is, so the bar never cuts it; with too little, only the line.
-    private var walletArt: some View {
-        ViewThatFits(in: .vertical) {
-            walletPlay
+    @ViewBuilder private var walletArt: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
             walletLine
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { walletLineHeight = $0 }
+            if showsPaymentArt {
+                let height = artRoom.map { min(Theme.Size.stageArt, $0 - Theme.Space.l - walletLineHeight) }
+                payArt.frame(height: height)
+            }
         }
-        .frame(height: artRoom, alignment: .top)
     }
 
     private var walletLine: some View {
-        line(AttributedString(localized: "Acercas el iPhone y se anota solo. Al día **no entra a tu banco**.").strongParts())
+        if ShortcutsVersion.isIOS27 {
+            line(AttributedString(localized: "Atajos comparte el aviso de Wallet. **Spendiem no entra a tu banco**.").strongParts())
+        } else {
+            line(AttributedString(localized: "Atajos comparte los datos del pago sin contacto. **Spendiem no entra a tu banco**.").strongParts())
+        }
     }
 
     private var payArt: some View {
@@ -929,15 +1037,11 @@ struct OnboardingView: View {
         .anchorPreference(key: NoticeSourceKey.self, value: .bounds) { $0 }
     }
 
-    private var walletPlay: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            walletLine
-            payArt
-        }
-    }
-
     @ViewBuilder private var doneNotes: some View {
-        if foundInICloud {
+        if saveFailed {
+            WarningText(Self.fixedNotSaved, style: .callout)
+                .spokenMenuPath(Self.fixedNotSaved)
+        } else if foundInICloud {
             // iCloud's setup stayed and nothing typed here was saved (2026-11-19): said in
             // place of the figure, which was this page's and not the one «Hoy» will show.
             line(String(localized: "Tu configuración llegó de iCloud: se quedan el presupuesto y los cobros de tu otro iPhone."))
@@ -947,10 +1051,6 @@ struct OnboardingView: View {
             line(Self.overBudgetText).spokenMenuPath(Self.overBudgetText)
         } else {
             line(monthLine)
-        }
-        if saveFailed {
-            HintText(Self.fixedNotSaved)
-                .spokenMenuPath(Self.fixedNotSaved)
         }
     }
 
@@ -965,10 +1065,10 @@ struct OnboardingView: View {
     // The texts that name a way through «···», kept as strings so VoiceOver can be told the
     // same one with the button's spoken name (`MenuPath`, 2026-11-19).
     private static var fixedNotSaved: String {
-        String(localized: "Al día no pudo guardar tus cobros todavía. Revísalos en «··· › Cobros».")
+        String(localized: "Spendiem no pudo guardar tus cobros todavía. Revísalos en «··· › Cobros».")
     }
     private static var noBudgetText: String {
-        String(localized: "Fija tu presupuesto cuando quieras en «··· › Presupuesto» y Al día te dirá cuánto puedes gastar cada día.")
+        String(localized: "Fija tu presupuesto cuando quieras en «··· › Presupuesto» y Spendiem te dirá cuánto puedes gastar cada día.")
     }
     private static var overBudgetText: String { String(localized: "Ajústalo en «··· › Presupuesto».") }
 
@@ -1029,30 +1129,35 @@ struct OnboardingView: View {
                                     color: category.flatMap(CategoryStyle.colorIndex).map { Theme.categories[$0] })
         return HStack(alignment: .center, spacing: Theme.Space.s) {
             ExpenseRowLayout(name: item.name, tile: tile) {
-                ExpenseMetaText(Text(dayText(item.day)))
+                ExpenseMetaText(dayText(item.day))
             } amount: {
                 Text(item.amount.formatted(currencyStyle(currency).precision(.fractionLength(2))))
                     .font(.ticket(.rowAmount))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(Theme.MinimumScale.figure)
+                    .layoutPriority(1)
             }
             .accessibilityElement(children: .combine)
             Button("Quitar \(item.name)", systemImage: "xmark.circle.fill") {
-                ticketWait = 0
-                withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion)) {
-                    fixed.removeAll { $0.id == item.id }
-                    landedFixed = fixed
-                }
-                let name = item.name
-                say(String(localized: "Cobro quitado: \(name)."))
+                removing = item
             }
             .labelStyle(.iconOnly)
             .foregroundStyle(Theme.faint)
             .buttonStyle(.tapTarget)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func removeFixed(_ item: FixedDraft) {
+        ticketWait = 0
+        withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion)) {
+            fixed.removeAll { $0.id == item.id }
+            landedFixed = fixed
+        }
+        let name = item.name
+        say(String(localized: "Cobro quitado: \(name)."))
     }
 
     private func dayText(_ day: Int) -> String {
@@ -1077,8 +1182,8 @@ struct OnboardingView: View {
             withAnimation(Theme.Motion.settle.delay(flight)) { fixed.append(item) }
             fly(item)
             Task { @MainActor in
-                _ = await pause(flight)
-                withAnimation(Theme.Motion.settle) { landedFixed = fixed }
+                guard await pause(flight) else { return }
+                withAnimation(still ? nil : Theme.Motion.settle) { landedFixed = fixed }
             }
         }
         added += 1
@@ -1097,7 +1202,7 @@ struct OnboardingView: View {
         fixedFlies = false
         flying = item
         Task { @MainActor in
-            guard await pause(Theme.Motion.Onboarding.afterSheet) else { return }
+            guard await pause(Theme.Motion.Onboarding.afterSheet), flying?.id == item.id else { return }
             withAnimation(Theme.Motion.Onboarding.fly) { fixedFlies = true }
             guard await pause(Theme.Motion.Onboarding.flight), flying?.id == item.id else { return }
             landings += 1

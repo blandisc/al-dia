@@ -218,7 +218,7 @@ struct BackupRetentionTests {
     func fileName() {
         let mexico = TimeZone(identifier: "America/Mexico_City")!
         let day = BackupRetention.calendar(in: mexico).date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 21))!
-        #expect(BackupRetention.fileName(for: day, timeZone: mexico) == "al-dia-2026-03-07.aldia")
+        #expect(BackupRetention.fileName(for: day, timeZone: mexico) == "spendiem-2026-03-07.spendiem")
     }
 
     @Test("Con 30 o menos no se borra nada")
@@ -239,7 +239,7 @@ struct BackupRetentionTests {
 
     @Test("Nunca toca un archivo que no es respaldo")
     func othersSafe() {
-        let others = ["foto.jpg", "al-dia-notas.aldia", "al-dia-2026-10-01.txt", "Al día.csv"]
+        let others = ["foto.jpg", "al-dia-notas.aldia", "al-dia-2026-10-01.txt", "Spendiem.csv"]
         let backups = names((1...40).map { String(format: "2026-%02d-01", ($0 % 12) + 1) })
         let deleted = BackupRetention.toDelete(others + backups)
         #expect(deleted.allSatisfy { !others.contains($0) })

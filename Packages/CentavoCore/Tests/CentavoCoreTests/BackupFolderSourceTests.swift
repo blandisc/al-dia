@@ -6,7 +6,7 @@ import Testing
 /// el más reciente para recuperarlo.
 @Suite("Respaldo en iCloud sin elegir carpeta")
 struct BackupFolderSourceTests {
-    @Test("Con iCloud y sin carpeta elegida, el respaldo va a la carpeta de Al día en iCloud")
+    @Test("Con iCloud y sin carpeta elegida, el respaldo va a la carpeta de Spendiem en iCloud")
     func ownCloudWithoutPicking() {
         #expect(BackupFolderSource.decide(hasPickedFolder: false, cloudAvailable: true) == .ownCloud)
     }

@@ -96,7 +96,7 @@ import Testing
         #expect(sum.perDay == 1_000)
         #expect(sum.heldBack == 500)
         #expect(sum.perDay + sum.carriedOver - sum.heldBack - sum.variableToday == pace.dailyAllowance)
-        // Al día siguiente, sin gastar: siguen quedando $500, aunque sus dos días sumen $2,000.
+        // El día siguiente, sin gastar: siguen quedando $500, aunque sus dos días sumen $2,000.
         let next = try self.pace(spent: 29_500, startDay: 16, before: 29_500, on: Self.day(17))
         #expect(next.dailyAllowance == 500)
         #expect(next.sum.perDay + next.sum.carriedOver - next.sum.heldBack - next.sum.variableToday == 500)

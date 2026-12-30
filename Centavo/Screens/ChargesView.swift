@@ -16,6 +16,10 @@ struct ChargesView: View {
     @AppStorage(FixedPlan.key) private var storedPlans = ""
     @AppStorage(Subscription.key, store: SubscriptionBook.defaults) private var storedSubscriptions = ""
     @AppStorage(CurrencyPreference.key) private var storedCurrency = ""
+    @AppStorage(ReminderChoice.key, store: SubscriptionBook.defaults) private var storedReminders = ""
+    @State private var noticeAccess: ChargeNotices.Access?
+    /// The card just answered, while it fades: what is below comes up once it is gone.
+    @State private var answered: Answered?
     @AppStorage(BudgetStore.key) private var storedBudget = ""
     @AppStorage(UserCatalog.categoriesKey) private var storedCategories = ""
     @AppStorage(UserCatalog.categoryColorsKey) private var storedCategoryColors = ""
@@ -32,6 +36,12 @@ struct ChargesView: View {
     @State private var saveProblem: SaveProblem?
 
     private var primary: String { CurrencyPreference.resolve(storedCurrency) }
+
+    private struct Answered {
+        let ids: [String]
+        /// It was the question; if not, the one that says they can't sound.
+        let wasAsked: Bool
+    }
 
     /// One of the two kinds, as a row.
     private struct Row: Identifiable {
@@ -59,7 +69,8 @@ struct ChargesView: View {
 
     private func read() -> Lists {
         let now = AppClock.now
-        let plans = FixedPlan.decode(storedPlans)
+        let saved = FixedPlan.decode(storedPlans)
+        let plans = saved + ChargeWays.onTheirWay(originals: originals, plans: saved, now: now)
         let subscriptions = Subscription.decode(storedSubscriptions)
         var lists = Lists()
         lists.running = FixedOutlook.items(originals: originals, plans: plans, now: now).map(alone)
@@ -147,13 +158,17 @@ struct ChargesView: View {
         let lists = read()
         let offered = suggestions(besides: lists.running.map(\.name))
         NavigationStack {
-            List {
-                Section {
-                    // The system's own row insets: on the line of the section headers and the
-                    // rows' text on every iPhone (16 or 20 pt, depending on its width).
-                    explainer
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(.vertical, Theme.Space.none)
+            // In two stages: as one chain the compiler took too long to check its types.
+            let list = List {
+                // Only while there is nothing: with charges, the list says it by itself (2026-12-24).
+                if lists.running.isEmpty, lists.stopped.isEmpty {
+                    Section {
+                        // The system's own row insets: on the line of the section headers and the
+                        // rows' text on every iPhone (16 or 20 pt, depending on its width).
+                        explainer
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(.vertical, Theme.Space.none)
+                    }
                 }
 
                 if !lists.running.isEmpty {
@@ -165,20 +180,23 @@ struct ChargesView: View {
                     .listRowBackground(Theme.surface)
                 }
 
+                let forgotten = answered.map { $0.wasAsked ? $0.ids : [] } ?? unasked(lists.running)
+                if !forgotten.isEmpty { suggestion(forgotten) }
+                let quiet = answered.map { $0.wasAsked ? [] : $0.ids } ?? silenced(lists.running)
+                if !quiet.isEmpty { silencedNote(quiet) }
+
                 Section {
                     ForEach(lists.running) { row in
                         Button { open(row) } label: { label(row) }
                             .buttonStyle(.plain)
-                            .snugRow()
+                            .evenRow()
                             // No role: a destructive swipe would take the row out before the question.
                             .swipeActions(edge: .trailing) { swipe(row) }
                     }
                     Button { adding = NewCharge(name: "") } label: {
-                        LinkActionLabel("Agregar cobro", systemImage: "plus", alignment: .leading)
-                            // In line with the names above.
-                            .padding(.leading, Theme.Space.s)
+                        AddRowLabel("Agregar cobro")
                     }
-                    .snugRow()
+                    .evenRow()
                     .accessibilityIdentifier("agregar-cobro")
                 } header: {
                     Text("Se repiten").ticketCaption()
@@ -194,7 +212,7 @@ struct ChargesView: View {
                 if !lists.stopped.isEmpty {
                     Section {
                         ForEach(lists.stopped) { row in
-                            Button { open(row) } label: { label(row) }.buttonStyle(.plain).snugRow()
+                            Button { open(row) } label: { label(row) }.buttonStyle(.plain).evenRow()
                         }
                     } header: {
                         Text("Ya no se cobran").ticketCaption()
@@ -224,6 +242,7 @@ struct ChargesView: View {
                         .accessibilityIdentifier("hoja-listo")
                 }
             }
+            list
             .confirmsRemoval(of: $confirming, question: removalQuestion, onConfirm: stop)
             .problemAlert(problem: $saveProblem)
             .sheet(item: $adding) { NewChargeSheet(initialName: $0.name) }
@@ -231,7 +250,97 @@ struct ChargesView: View {
             .sheet(item: $editingPlan) { NewChargeSheet(editing: $0) }
             .sheet(item: $opened) { SubscriptionSheet(route: $0) }
             .onAppear { _ = try? RecurringExpenses.logDue(in: context) }
+            .tracksNoticeAccess($noticeAccess)
         }
+    }
+
+    /// The yearly ones there already were when the notices came, of which nothing was said. Asked once.
+    private func unasked(_ rows: [Row]) -> [String] {
+        let said = ReminderChoice.decode(storedReminders)
+        return said[ReminderBook.suggestionID] == nil ? yearly(rows).filter { said[$0] == nil } : []
+    }
+
+    /// Said yes to, and this iPhone doesn't let them sound: it can't just go away.
+    private func silenced(_ rows: [Row]) -> [String] {
+        let said = ReminderChoice.decode(storedReminders)
+        guard noticeAccess == .denied, said[ReminderBook.suggestionID]?.isOn == true else { return [] }
+        return yearly(rows).filter { said[$0]?.isOn == true }
+    }
+
+    private func yearly(_ rows: [Row]) -> [String] {
+        rows.compactMap { row -> String? in
+            let rule: RepeatRule, id: String?
+            switch row.kind {
+            case .waiting(let one): (rule, id) = (one.current.repeatRule, one.id.uuidString)
+            case .alone(let item):
+                // Money back is not charged.
+                guard item.amount > 0 else { return nil }
+                (rule, id) = (item.original?.rule ?? item.plan?.repeatRule ?? .monthly, item.original?.fixedID ?? item.plan?.id.uuidString)
+            }
+            return id.flatMap { ChargeReminders.isYearly(rule) ? $0 : nil }
+        }
+    }
+
+    private var cardOpacity: Double { answered == nil ? Theme.Opacity.visible : Theme.Opacity.hidden }
+
+    private func suggestion(_ ids: [String]) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text("¿Quieres un aviso antes de los que se cobran cada año?")
+                    .font(.ticket(.body))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                NoteText("Son los que más se olvidan. Te avisa una semana antes o, si falta menos, un día antes o esa misma mañana.")
+            }
+            .padding(.vertical, Theme.Space.s)
+            .accessibilityElement(children: .combine)
+            .opacity(cardOpacity)
+            .fadingRow(isGone: answered != nil)
+            Button { answer(ids, wasAsked: true, isOn: true) } label: { LinkActionLabel("Sí, avísame", alignment: .leading) }
+                .buttonStyle(.borderless)
+                .evenRow()
+                .opacity(cardOpacity)
+                .fadingRow(isGone: answered != nil)
+                .accessibilityIdentifier("avisos-anuales-si")
+            Button { answer(ids, wasAsked: true, isOn: false) } label: { LinkActionLabel("No avisarme", alignment: .leading, isQuiet: true) }
+                .buttonStyle(.borderless)
+                .evenRow()
+                .opacity(cardOpacity)
+                .fadingRow(isGone: answered != nil, isLast: true)
+                .accessibilityIdentifier("avisos-anuales-no")
+        } header: {
+            Text("Avisos").ticketCaption().opacity(cardOpacity)
+        }
+    }
+
+    private func silencedNote(_ ids: [String]) -> some View {
+        Section {
+            NoticesOffText().padding(.vertical, Theme.Space.s).opacity(cardOpacity).fadingRow(isGone: answered != nil)
+            NoticesOffLink().evenRow().opacity(cardOpacity).fadingRow(isGone: answered != nil)
+            Button { answer(ids, wasAsked: false, isOn: false) } label: { LinkActionLabel("No avisarme", alignment: .leading, isQuiet: true) }
+                .buttonStyle(.borderless)
+                .evenRow()
+                .opacity(cardOpacity)
+                .fadingRow(isGone: answered != nil, isLast: true)
+                .accessibilityIdentifier("avisos-anuales-no")
+        } header: {
+            Text("Avisos").ticketCaption().opacity(cardOpacity)
+        }
+    }
+
+    private func answer(_ ids: [String], wasAsked: Bool, isOn: Bool) {
+        guard answered == nil else { return }
+        if !reduceMotion {
+            withAnimation(Theme.Motion.revealOut) { answered = Answered(ids: ids, wasAsked: wasAsked) }
+            Task {
+                try? await Task.sleep(for: .seconds(Theme.Motion.revealOutSeconds))
+                withAnimation(Theme.Motion.fold) { answered = nil }
+            }
+        }
+        // Said at once: what fades is only the card.
+        for id in ids + [ReminderBook.suggestionID] { ReminderBook.set(id, to: isOn) }
+        ChargeNotices.refresh()
+        if isOn { Task { await ChargeNotices.ask() } }
     }
 
     @ViewBuilder private func swipe(_ row: Row) -> some View {
@@ -247,7 +356,8 @@ struct ChargesView: View {
     private func label(_ row: Row) -> some View {
         let facts = [row.day.map { SubscriptionWords.listDay($0) }, row.ruleText].compactMap { $0 }
         let status = row.asks ? String(localized: "Por verificar") : row.isEstimated && row.day != nil ? String(localized: "Estimado") : nil
-        return ExpenseRowLayout(name: row.name, tile: CategoryIconTile(icon: row.icon, color: row.color, background: Theme.raised)) {
+        return ExpenseRowLayout(name: row.name, tile: CategoryIconTile(icon: row.icon, color: row.color, background: Theme.raised),
+                                amountHasNote: status != nil) {
             VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
                 ExpenseMetaText(parts: facts.map { Text($0) })
                 if let how = howText(row) {
@@ -283,7 +393,7 @@ struct ChargesView: View {
         }
         var note = String(localized: "Lo ya anotado se queda; los siguientes ya no llegan.")
         if case .waiting = row.kind {
-            note = String(localized: "Al día deja de esperar sus cobros. No lo cancela con la empresa, y lo que ya pagaste se queda.")
+            note = String(localized: "Spendiem deja de esperar sus cobros. No lo cancela con la empresa, y lo que ya pagaste se queda.")
         }
         return TicketQuestion(title: String(localized: "¿Dejar de repetir este cobro?"), figure: figure, name: row.name,
                               detail: row.ruleText, note: note, verb: String(localized: "Dejar de repetir"))
@@ -314,9 +424,9 @@ struct ChargesView: View {
     /// Without a budget there is no «Hoy puedes gastar» to set anything apart from (2026-11-18).
     private var explainerText: String {
         if BudgetStore.amount(from: storedBudget) != nil {
-            return String(localized: "La renta, la luz, el gimnasio. Al día los anota solos o los reconoce cuando llega tu pago, y aparta desde hoy lo que falta del mes.")
+            return String(localized: "La renta, la luz, el gimnasio. Spendiem los anota solos o los reconoce cuando llega tu pago, y aparta desde hoy lo que falta del mes.")
         }
-        return String(localized: "La renta, la luz, el gimnasio. Al día los anota solos o los reconoce cuando llega tu pago.")
+        return String(localized: "La renta, la luz, el gimnasio. Spendiem los anota solos o los reconoce cuando llega tu pago.")
     }
 
     private func money(_ amount: Decimal, _ currency: String) -> String {
@@ -329,12 +439,11 @@ struct ChargesView: View {
         let total = arrived + coming
         let budget = BudgetStore.amount(from: storedBudget)
         return VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            Text(summaryTitle(total, budget))
-                .fixedSize(horizontal: false, vertical: true)
+            FigureTitle(figure: money(total, primary), sentence: summaryTitle(total, budget))
             summaryBar(of: max(total, budget ?? 0), arrived: arrived, coming: coming)
             NoteText(summaryNote(total, budget, arrived: arrived, coming: coming), color: Theme.muted)
             if budget == nil {
-                NoteText("Con un presupuesto, Al día aparta lo que falta de tus cobros.", color: Theme.faint)
+                NoteText("Con un presupuesto, Spendiem aparta lo que falta de tus cobros.", color: Theme.faint)
             }
         }
         .padding(.vertical, Theme.Space.s)
@@ -342,23 +451,11 @@ struct ChargesView: View {
         .accessibilityIdentifier("cobros-resumen")
     }
 
-    /// The month's total big, and what it comes out of beside it.
-    private func summaryTitle(_ total: Decimal, _ budget: Decimal?) -> AttributedString {
+    /// The month's total, and what it comes out of.
+    private func summaryTitle(_ total: Decimal, _ budget: Decimal?) -> String {
         let figure = money(total, primary)
-        let sentence: String
-        if let budget {
-            sentence = String(localized: "\(figure) de tus \(money(budget, primary))")
-        } else {
-            sentence = String(localized: "\(figure) en cobros")
-        }
-        var title = AttributedString(sentence)
-        title.font = .ticket(.footnote)
-        title.foregroundColor = Theme.muted
-        if let range = title.range(of: figure) {
-            title[range].font = .ticket(.heading)
-            title[range].foregroundColor = Theme.ink
-        }
-        return title
+        guard let budget else { return String(localized: "\(figure) en cobros") }
+        return String(localized: "\(figure) de tus \(money(budget, primary))")
     }
 
     private func summaryNote(_ total: Decimal, _ budget: Decimal?, arrived: Decimal, coming: Decimal) -> String {
@@ -427,13 +524,14 @@ struct ChargesView: View {
             RepeatSwitch.cancel(one.id, in: context, primary: primary)
         case .alone(let item):
             if let original = item.original {
-                RecurringExpenses.stopRepeating(original)
-                do { try context.save() } catch {
+                let settle = RecurringExpenses.stop(original)
+                do { try PairedSave.save(context, after: original, settle: settle) } catch {
                     context.rollback()
                     saveProblem = SaveProblem(title: "No se dejó de repetir", retry: { stop(row) })
                 }
             } else if let plan = item.plan {
                 FixedPlan.save(FixedPlan.decode(storedPlans).filter { $0.id != plan.id })
+                SubscriptionBook.choose(.none, for: plan)
             }
         }
     }

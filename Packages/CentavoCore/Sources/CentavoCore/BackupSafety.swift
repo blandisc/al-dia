@@ -42,7 +42,7 @@ public enum BackupSafetyPlan: Equatable, Sendable {
     }
 }
 
-/// A copy taken before a restore («al-dia-antes-de-restaurar-2026-11-12T214000.aldia»), as the
+/// A copy taken before a restore («spendiem-antes-de-restaurar-2026-11-12T214000.spendiem»), as the
 /// screen lists the ones left inside the app by earlier restores.
 public struct BackupSafetyCopy: Equatable, Sendable, Identifiable {
     public var name: String
@@ -83,13 +83,10 @@ public struct BackupSafetyCopy: Equatable, Sendable, Identifiable {
 }
 
 extension BackupRetention {
-    static let safetyPrefix = "al-dia-antes-de-restaurar-"
-
     /// When a copy «antes de restaurar» was taken, from its name; `nil` for any other file, or
     /// for a date that doesn't exist.
     public static func safetyDate(of name: String, timeZone: TimeZone = .current) -> Date? {
-        guard name.hasPrefix(safetyPrefix), name.hasSuffix(".\(fileExtension)") else { return nil }
-        let stamp = name.dropFirst(safetyPrefix.count).dropLast(fileExtension.count + 1)
+        guard let stamp = middle(of: name, kind: "antes-de-restaurar-") else { return nil }
         let halves = stamp.split(separator: "T", omittingEmptySubsequences: false)
         guard stamp.count == 17, halves.count == 2, halves[1].count == 6, halves[1].allSatisfy(\.isNumber) else { return nil }
         let day = halves[0].split(separator: "-", omittingEmptySubsequences: false)
@@ -110,6 +107,15 @@ extension BackupRetention {
 /// A phone that was just restored and has no daily backup set up (2026-11-11, map of states):
 /// the backup's own settings don't travel, so a new phone stayed without one and nobody said so.
 public enum BackupSetupReminder {
+    /// Drive can be unavailable even with an account. A new password only applies to future backups.
+    public static func openingWarning(hasCloud: Bool, hasPassword: Bool, hasBackup: Bool) -> String? {
+        guard !hasCloud, !hasPassword else { return nil }
+        if hasBackup {
+            return String(localized: "Sin iCloud, esta copia solo se abre en este iPhone.", bundle: .main)
+        }
+        return String(localized: "Sin iCloud, necesitas una contraseña para respaldar.", bundle: .main)
+    }
+
     public static var text: String {
         String(localized: "El respaldo diario no está configurado en este iPhone.", bundle: .main,
                comment: "Aviso tras restaurar en un iPhone nuevo, en Respaldo diario")

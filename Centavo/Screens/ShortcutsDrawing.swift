@@ -140,14 +140,13 @@ struct ShortcutsDrawing: View {
                 HStack {
                     Text("Notificar al ejecutar")
                     Spacer()
-                    Capsule().fill(Theme.Shortcuts.blue).frame(width: 40, height: 24)
-                        .overlay(alignment: .trailing) {
+                    Capsule().fill(Theme.Shortcuts.secondary).frame(width: 40, height: 24)
+                        .overlay(alignment: .leading) {
                             Circle().fill(Theme.Shortcuts.text).frame(width: 20).padding(2)
                         }
                 }
                 .padding(10)
                 .background(Theme.Shortcuts.card, in: RoundedRectangle(cornerRadius: 10))
-                .tapTarget()
             }
         }
     }
@@ -177,7 +176,7 @@ struct ShortcutsDrawing: View {
             HStack(spacing: 10) {
                 AppGlyph()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Al día")
+                    Text("Spendiem")
                     Text("Registrar gasto").font(.caption).foregroundStyle(Theme.Shortcuts.secondary)
                 }
                 Spacer()
@@ -197,7 +196,7 @@ struct ShortcutsDrawing: View {
             }
             .padding(10)
             .background(Theme.Shortcuts.card, in: Capsule())
-            Text("Al día").font(.caption.bold()).foregroundStyle(Theme.Shortcuts.secondary)
+            Text("Spendiem").font(.caption.bold()).foregroundStyle(Theme.Shortcuts.secondary)
             HStack(spacing: 10) {
                 AppGlyph()
                 Text("Registrar gasto")
@@ -313,6 +312,7 @@ private struct ConnectAnimation: View {
     let done: [String]
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var phase = Phase.start
 
     private enum Phase: CaseIterable {
@@ -331,8 +331,8 @@ private struct ConnectAnimation: View {
             // Off screen it stops where it is, instead of jumping to a still picture while the
             // page is still sliding away (independent review, 2026-11-02); back on, it goes on.
             frame(phase)
-                .task(id: isActive) {
-                    guard isActive else { return }
+                .task(id: isActive && scenePhase == .active) {
+                    guard isActive, scenePhase == .active else { return }
                     while !Task.isCancelled {
                         let next = phase.next
                         guard (try? await Task.sleep(for: .seconds(next == .start ? 0.4 : 1.3))) != nil else { return }

@@ -15,7 +15,7 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
 
     public let id: UUID
     public let kind: Kind
-    /// What the person sees: «Google», «$319 en Google».
+    /// What the person sees: «Google», «$120 en Google».
     public let text: String
     public let date: Date
     /// What was read of a payment that couldn't be saved, to fill the sheet with.
@@ -59,8 +59,10 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
         let lines = clean(notice)
         guard let first = lines.first,
               always || (lines.count == 1 && !first.contains(where: \.isNumber)) else { return nil }
-        return PendingPayment(id: id, kind: .unread, text: String(first.prefix(maxText)), date: date,
-                              isCharge: always)
+        // A broken amount often follows the card. Keeping just the first line lost
+        // the figure and made a second payment able to clear this one by shop name.
+        let text = always ? lines.joined(separator: "\n") : String(first.prefix(maxText))
+        return PendingPayment(id: id, kind: .unread, text: text, date: date, isCharge: always)
     }
 
     /// A charge whose amount didn't read, from the automation that also brings the shop and the
@@ -70,16 +72,20 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
     /// nothing at all arrived.
     public static func unreadCharge(_ amount: String, merchant: String?, card: String?, date: Date,
                                     id: UUID = UUID()) -> PendingPayment? {
-        unread(amount, always: true, date: date, id: id)
-            ?? unsaved(amount: "", merchant: merchant, card: card, date: date, id: id)
+        let shop = clean(merchant ?? "").first
+        let source = clean(card ?? "").first
+        guard let text = [clean(amount).joined(separator: "\n"), shop, source]
+            .compactMap({ $0 }).first(where: { !$0.isEmpty }) else { return nil }
+        return PendingPayment(id: id, kind: .unread, text: text, date: date,
+                              merchant: shop, card: source, isCharge: true)
     }
 
-    /// A payment that read and couldn't be saved: «$319 en Google». `nil` with nothing to show.
+    /// A payment that read and couldn't be saved: «$120 en Google». `nil` with nothing to show.
     /// `spentOn`: the day that was said, when one was (see `spentOn`).
     public static func unsaved(amount: String, merchant: String?, card: String?, date: Date,
                                spentOn: Date? = nil, id: UUID = UUID()) -> PendingPayment? {
         // The piece the amount was read from, when the whole payment was connected to «Importe»
-        // («American Express México⏎Google⏎MXN 319.00»): its first line, or the first 80 of a long
+        // («American Express México⏎Google⏎MXN 120.00»): its first line, or the first 80 of a long
         // one, lost the figure and «Anotar» opened with no amount (2026-11-18). As it came when
         // nothing reads (a currency with figures that don't, kept all the same).
         let source = CaptureText.figure(in: amount)?.text ?? amount
@@ -97,15 +103,15 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
                               amount: amountLine, merchant: shop, card: cardName, spentOn: spentOn)
     }
 
-    /// «$319 en Google», in the language of the screen that shows it.
+    /// «$120 en Google», in the language of the screen that shows it.
     public static func line(amount: String, merchant: String) -> String {
         String(localized: "\(amount) en \(merchant)", bundle: .main,
-               comment: "Pago pendiente de anotar: el monto y el comercio («$319 en Google»)")
+               comment: "Pago pendiente de anotar: el monto y el comercio («$120 en Google»)")
     }
 
     /// What the person sees, put together when shown (2026-11-18): `text` was written in the
     /// language of the moment it was kept, and after a change of the iPhone's language it read
-    /// «$319 en Google» in English. One kept before has its parts, so it is put together too.
+    /// «$120 en Google» in English. One kept before has its parts, so it is put together too.
     public var display: String {
         guard kind == .unsaved, let amount, let merchant else { return WalletNotice.oneLine(text) }
         return Self.line(amount: amount, merchant: merchant)
@@ -115,7 +121,8 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
     /// good payment from the same shop may take away by itself (`PendingPayments.settling`).
     /// One with a figure or a currency is money that didn't read, and only the person removes it.
     var isNameOnly: Bool {
-        kind == .unread && !text.contains(where: \.isNumber) && !WalletNotice.mentionsMoney(text)
+        kind == .unread && !text.contains(where: \.isNewline) && !text.contains(where: \.isNumber)
+            && !text.isEmpty && text != card && !WalletNotice.needsReview(text)
     }
 
     /// Whether it may age out of the list or make room in it: only a notice that brought just a
@@ -142,7 +149,8 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
             fill.merchant = merchant
             fill.card = card
         case .unread:
-            if isNameOnly { fill.merchant = text }
+            fill.merchant = merchant ?? (isNameOnly ? text : nil)
+            fill.card = card
         }
         return fill
     }
@@ -272,7 +280,12 @@ public enum PendingPayments {
     }
 
     public static func removing(_ id: UUID, from list: [PendingPayment]) -> [PendingPayment] {
-        list.filter { $0.id != id }
+        removing([id], from: list)
+    }
+
+    /// The confirmation covered these IDs only. Another payment may have arrived meanwhile.
+    public static func removing(_ ids: Set<UUID>, from list: [PendingPayment]) -> [PendingPayment] {
+        list.filter { !ids.contains($0.id) }
     }
 
     /// The list as it is kept (JSON text). One item that doesn't read doesn't empty the rest.

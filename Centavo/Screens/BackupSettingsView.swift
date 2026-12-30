@@ -3,12 +3,15 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// «Respaldo diario» in Ajustes: the password, the folder, a backup now, and restoring one.
-/// The nightly run itself is an automation in Atajos with «Respaldar Al día».
+/// «Respaldo diario» in Ajustes: how it stands, where it goes, a backup now, and restoring one.
+/// It runs by itself once a day (`DailyBackup.runIfDue`), and opens with a key in the person's
+/// iCloud unless they want a password of their own (CI-1, 2026-12-26).
 struct BackupSettingsView: View {
-    /// Asks for the backup to restore as soon as it opens: the welcome's «¿Ya usabas Al día?
-    /// Restaurar un respaldo» (2026-11-19). The same steps as tapping «Restaurar respaldo».
-    var startsRestoring = false
+    /// What it does as soon as it opens. `.newest`: the welcome's «¿Ya usabas Spendiem? Restaurar un
+    /// respaldo» (2026-11-19), the same steps as «Restaurar respaldo». `.list`: «Elegir otro respaldo»
+    /// on a new iPhone, whose newest is the one that didn't open (CI-1). `.page`: «Pruébalo» of «Novedades», which only shows it.
+    enum Start { case newest, list, page }
+    var start: Start?
 
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
@@ -19,7 +22,20 @@ struct BackupSettingsView: View {
     @State private var newPassword = ""
     @State private var repeated = ""
     @State private var changingPassword = false
-    @State private var showsAutomation = false
+    /// Access to Spendiem's iCloud Drive folder, independent of the last upload.
+    @State private var hasCloud = DailyBackup.hasCloud
+    /// «Usar mi propia contraseña», still to be written.
+    @State private var wantsPassword = false
+    /// What is being written is the password their backups already have, not a new one; and it didn't open them.
+    @State private var writesTheirs = false
+    @State private var isWrong = false
+    /// Counts the taps on the button that solves a failure with the password.
+    @State private var askedToWrite = 0
+    @State private var droppingPassword = false
+    @State private var hadAutomation = ThisPhone.hadAutomation
+    /// The restore waiting for iCloud to finish, which goes on by itself.
+    @State private var waitingForCloud: Task<Void, Never>?
+    @State private var showsPrevious = false
     @State private var shownPassword: String?
 
     @State private var folderName = DailyBackup.folderName
@@ -37,6 +53,13 @@ struct BackupSettingsView: View {
     /// The folder picked is only on this phone: said once, when it's picked.
     @State private var localFolder = false
     @State private var working = false
+    /// The backup being made, from the first expense until iCloud has it (`BackupDrawing`).
+    @State private var stage: BackupStage?
+    @State private var month = KeyMonth.Day.unknown()
+    @State private var following: Task<Void, Never>?
+    @State private var returningToOwn = false
+    /// Nobody watches iCloud once the screen is gone.
+    @State private var isHere = false
     /// Only while the data is being replaced (not while opening a file or backing up, which
     /// read or write iCloud and could wait long): «‹» is hidden then.
     @State private var replacing = false
@@ -47,6 +70,11 @@ struct BackupSettingsView: View {
     @State private var settingUp = false
     @State private var problem: String?
     @State private var problemTitle = ""
+    /// What solves the problem being said, when a button here does.
+    @State private var problemFix: DailyBackup.Failure.Fix?
+    /// Choosing the folder or writing the password to solve a backup that failed: once done, it backs up.
+    @State private var fixing = false
+    @FocusState private var writingPassword: Bool
 
     @State private var choosingFile = false
     @State private var fileToOpen: URL?
@@ -64,8 +92,8 @@ struct BackupSettingsView: View {
     @State private var outcome: RestoreOutcome?
     /// The copy before restoring couldn't be written to the folder: another one is asked for.
     @State private var needsCopyFolder: BackupPayload?
-    /// The backup waiting while iCloud is still bringing expenses down (`CloudImport`).
-    @State private var stillDownloading: BackupPayload?
+    /// The backup to restore when it can't be known whether iCloud finished (`CloudImport`).
+    @State private var cloudUnknown: BackupPayload?
     /// This phone was restored and has no daily backup set up: a line says so.
     @State private var notSetUp = DailyBackup.needsSetUpAfterRestore
     /// «Seguir respaldando aquí» worked: what's set, and what's still missing (the automation).
@@ -78,15 +106,15 @@ struct BackupSettingsView: View {
     @State private var moving = false
 
     private static let minimumLength = 8
-    /// `startsRestoring` already asked, once: coming back from a picker doesn't ask again.
+    /// `start` already asked, once: coming back from a picker doesn't ask again.
     @State private var askedToRestore = false
 
     var body: some View {
         withPickers
             .modifier(RestoreAlerts(pending: $pending, outcome: $outcome, needsCopyFolder: $needsCopyFolder,
-                                    stillDownloading: $stillDownloading,
+                                    cloudUnknown: $cloudUnknown,
                                     question: restoreQuestion, done: doneText,
-                                    restore: { restore($0) }, restoreAnyway: { restore($0, anyway: true) },
+                                    restore: { restore($0) }, restoreAnyway: { restore($0, anyway: true) }, keepWaiting: { waitForCloud(then: $0) },
                                     pickCopyFolder: askCopyFolder,
                                     keep: { Task { await keepBackingUp() } },
                                     later: { DailyBackup.sayLater() }))
@@ -97,11 +125,25 @@ struct BackupSettingsView: View {
             }
             .alert("Esa carpeta está solo en este iPhone", isPresented: $localFolder) {
                 Button("Elegir otra") { folderPurpose = .backup; choosingFolder = true }
-                Button("Usarla así", role: .cancel) {}
+                Button("Usarla así", role: .cancel) { backUpAfterMoving() }
             } message: {
                 Text("Si pierdes el iPhone, el respaldo se pierde con él. Elige una carpeta dentro de iCloud Drive.")
             }
+            .alert("¿Guardar en la carpeta de Spendiem?", isPresented: $returningToOwn) {
+                Button("Usar la de Spendiem") { useOwnFolder() }
+                Button("Dejarla como está", role: .cancel) {}
+            } message: {
+                Text("Los respaldos nuevos irán a iCloud Drive › Spendiem. Los que ya tienes se quedan en «\(folderName ?? "")».")
+            }
+            .alert("¿Dejar de usar tu contraseña?", isPresented: $droppingPassword) {
+                Button("Dejar de usarla") { Task { await dropPassword() } }
+                Button("Conservarla", role: .cancel) {}
+            } message: {
+                Text("Los respaldos nuevos dependerán de iCloud para abrirse en otro iPhone. Los anteriores seguirán usando tu contraseña.")
+            }
             .alert(problemTitle, isPresented: Self.shown($problem)) {
+                if let problemFix { Button(Self.title(of: problemFix)) { solve(problemFix) } }
+                if problemFix == .folder, canReturnToOwn { Button("Usar la de Spendiem en iCloud") { useOwnFolder() } }
                 Button("Entendido, cerrar", role: .cancel) { problem = nil }
             } message: {
                 Text(problem ?? "")
@@ -117,18 +159,70 @@ struct BackupSettingsView: View {
     }
 
     /// The form itself. Apart from `body`: the CI's compiler gives up on one long chain.
+    /// The button that asks for the password can be a screen away from it (large text): it comes into view.
     private var form: some View {
+        ScrollViewReader { reader in
+            sections
+                .onChange(of: wantsPassword || changingPassword) { _, opens in if opens { showPassword(reader) } }
+                .onChange(of: askedToWrite) { showPassword(reader, thenWrite: true) }
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    #if DEBUG
+                    if DemoData.backupSample { return }
+                    #endif
+                    let changes = NotificationCenter.default.notifications(named: .NSUbiquityIdentityDidChange)
+                    await refreshCloud()
+                    for await _ in changes { await refreshCloud() }
+                }
+        }
+    }
+
+    /// Drive may have been turned back on in Settings. Wait for the folder lookup, not just the account change.
+    private func refreshCloud() async {
+        let state = await Task.detached(priority: .utility) {
+            _ = DailyBackup.resolveOwnCloud()
+            return DailyBackup.cloudState()
+        }.value
+        guard !Task.isCancelled else { return }
+        hasCloud = DailyBackup.hasCloud
+        folderName = DailyBackup.folderName
+        hasPassword = BackupPassword.lookup() != .missing
+        if !working {
+            cloud = state
+            if stage == .done && standing != .safe { show(nil) }
+        }
+    }
+
+    /// A row out of the screen can't take the keyboard, so it is brought first.
+    private func showPassword(_ reader: ScrollViewProxy, thenWrite: Bool = false) {
+        Task {
+            // Once the section is there.
+            try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
+            withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: isStill)) {
+                reader.scrollTo(Self.passwordRow, anchor: .center)
+            } completion: {
+                if thenWrite { writingPassword = true }
+            }
+        }
+    }
+
+    private static let passwordRow = "respaldo-contrasena"
+
+    private var sections: some View {
         Form {
             statusSection
             asideSection
             notSetUpSection
-            if !hasPassword || changingPassword { passwordSection }
+            waitingSection
+            if changingPassword || (!hasPassword && (!hasCloud || wantsPassword)) { passwordSection }
             howSection
+            automationSection
             restoreSection
             copiesSection
         }
         .ticketForm()
-        .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion), value: passwordProblem == nil)
+        .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: passwordProblem == nil)
+        .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: stage)
         .foregroundStyle(Theme.ink)
         .navigationBarTitleDisplayMode(.inline)
         .ticketBarTitle("Respaldo")
@@ -148,17 +242,36 @@ struct BackupSettingsView: View {
             if phase == .active { aside = DailyBackup.aside }
             if phase == .background, changingPassword { cancelChanging() }
         }
+        .navigationDestination(isPresented: $showsPrevious) {
+            PreviousBackupsView(open: { url in goBack { await openPrevious(url) } },
+                                pickFile: { goBack { await startRestoring(pickingFile: true) } })
+        }
         .onDisappear {
             shownPassword = nil
+            isHere = false
+            following?.cancel()
             askingToRestore?.cancel()
+            // Nobody would see it replace everything minutes later (independent review, 2026-12-26).
+            stopWaiting()
         }
         .onAppear {
+            isHere = true
             cloud = DailyBackup.cloudState()
             aside = DailyBackup.aside
+            hasCloud = DailyBackup.hasCloud
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-centavo-carpeta-elegida") { pickSample() }
+            if DemoData.backupSample { showSample() }
+            #endif
+            // Seen here, «Hoy» doesn't repeat it for a week.
+            if !isReady { DailyBackup.sayLater() }
+            // The one of today may still be going up.
+            // Left halfway, what it said then is asked again, or the button would stay off.
+            if cloud == .uploading || stage?.isBusy == true, !working { following?.cancel(); following = Task { await follow() } }
         }
         // The copies that are also in the folder, byte for byte, don't need to stay in the app.
         .task {
-            if startsRestoring, !askedToRestore {
+            if let start, start != .page, !askedToRestore {
                 askedToRestore = true
                 // Once Ajustes and this screen have finished coming in, and apart from the
                 // tidying below: asked mid-transition, with no passcode to ask first, UIKit
@@ -168,7 +281,7 @@ struct BackupSettingsView: View {
                 askingToRestore = Task {
                     try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
                     guard !Task.isCancelled else { return }
-                    await startRestoring()
+                    if start == .list { showsPrevious = true } else { await startRestoring() }
                 }
             }
             await Task.detached { _ = DailyBackup.tidyStrandedCopies() }.value
@@ -184,7 +297,7 @@ struct BackupSettingsView: View {
             // copy before a restore).
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder], allowsMultipleSelection: false,
                           onCompletion: { pickedFolder($0.map(\.first)) }, onCancellation: { pickedFolder(.success(nil)) })
-            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.aldiaBackup, .data]) { result in
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.spendiemBackup, .data]) { result in
                 guard case .success(let url) = result else { return }
                 open(url, password: BackupPassword.read())
             }
@@ -204,7 +317,7 @@ struct BackupSettingsView: View {
                     movingCopy = nil
                     copies = DailyBackup.strandedCopies()
                     if case .failure = result {
-                        fail("No se guardó la copia", String(localized: "Sigue guardada dentro de Al día. Intenta otra vez."))
+                        fail("No se guardó la copia", String(localized: "Sigue guardada dentro de Spendiem. Intenta otra vez."))
                     }
                 }
             }
@@ -214,7 +327,7 @@ struct BackupSettingsView: View {
 
     /// A restored phone without a daily backup: said here until it's set up, and in «Hoy».
     @ViewBuilder private var notSetUpSection: some View {
-        if notSetUp && !(hasPassword && folderName != nil) {
+        if notSetUp && !isReady {
             Section {
                 NoteText(BackupSetupReminder.text, color: Theme.ink)
                     .padding(.vertical, Theme.Space.xxs)
@@ -229,7 +342,7 @@ struct BackupSettingsView: View {
                     .accessibilityIdentifier("respaldo-seguir-aqui")
                 }
             } footer: {
-                HintText("La contraseña, la carpeta y la automatización de Atajos no viajan en el respaldo.")
+                HintText("La contraseña y la carpeta no viajan en el respaldo.")
             }
             .listRowBackground(Theme.surface)
         }
@@ -237,23 +350,21 @@ struct BackupSettingsView: View {
 
     private var passwordSection: some View {
         Section {
-            SecureField("Contraseña", text: $newPassword,
-                        prompt: Text("Contraseña, mínimo \(Self.minimumLength)").foregroundStyle(Theme.faint))
-                .font(.ticket(.field))
-                .textContentType(.newPassword)
-                .accessibilityIdentifier("respaldo-contrasena")
-            SecureField("Repítela", text: $repeated, prompt: Text("Repítela").foregroundStyle(Theme.faint))
-                .font(.ticket(.field))
-                .textContentType(.newPassword)
-                .accessibilityIdentifier("respaldo-repite")
+            passwordField
+            if !writesTheirs {
+                SecureField("Repítela", text: $repeated, prompt: Text("Repítela").foregroundStyle(Theme.faint))
+                    .font(.ticket(.field))
+                    .textContentType(.newPassword)
+                    .accessibilityIdentifier("respaldo-repite")
+            }
             if let passwordProblem {
                 NoteText(passwordProblem, color: Theme.danger)
                     .accessibilityIdentifier("respaldo-contrasena-problema")
             }
-            Button(action: savePassword) {
+            Button(action: keepPassword) {
                 LinkActionLabel("Guardar contraseña", alignment: .leading)
             }
-            .disabled(!passwordIsValid)
+            .disabled(!passwordIsValid || working)
             // With VoiceOver the red line under the fields was silent and the button only said
             // «atenuado» (2026-11-18): the button says why, and a new reason is spoken once.
             .accessibilityHint(passwordProblem ?? "")
@@ -269,55 +380,184 @@ struct BackupSettingsView: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
                 }
                 .accessibilityIdentifier("respaldo-cancelar-cambio")
+            } else if writesTheirs {
+                Button { newPassword = ""; fold { writesTheirs = false } } label: {
+                    Text("No la recuerdo: crear una nueva")
+                        .font(.ticket(.body))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
+                }
+                .accessibilityIdentifier("respaldo-no-la-recuerdo")
+            } else if wantsPassword {
+                Button(action: cancelChanging) {
+                    Text("Seguir sin contraseña")
+                        .font(.ticket(.body))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
+                }
+                .accessibilityIdentifier("respaldo-sin-contrasena")
             }
         } header: {
             Text("Contraseña").ticketCaption()
         } footer: {
             if hasPassword {
                 HintText("Los respaldos que ya tienes se abren con la contraseña anterior.")
+            } else if writesTheirs {
+                HintText("Es la que abre los respaldos que ya tienes.")
             } else {
-                HintText("Guárdala también en la app Contraseñas: sin ella nadie puede abrir el respaldo.")
+                HintText("La contraseña se usará en los próximos respaldos. Guárdala también en la app Contraseñas.")
             }
         }
         .listRowBackground(Theme.surface)
+    }
+
+    private var passwordField: some View {
+        SecureField("Contraseña", text: $newPassword, prompt: passwordPrompt.foregroundStyle(Theme.faint))
+            .font(.ticket(.field))
+            .textContentType(writesTheirs ? .password : .newPassword)
+            .focused($writingPassword)
+            .onChange(of: newPassword) { isWrong = false }
+            .accessibilityIdentifier("respaldo-contrasena")
+            .id(Self.passwordRow)
+    }
+
+    private var passwordPrompt: Text {
+        writesTheirs ? Text("Tu contraseña de siempre") : Text("Contraseña, mínimo \(Self.minimumLength)")
     }
 
     /// Whether the person's expenses are safe, first of all, and the one thing to do about it (A2,
     /// 2026-12-22): the screen opened on the password.
     private var statusSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text(standing.title)
-                    .font(.ticket(.heading))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("respaldo-estado")
-                NoteText(lastText, color: Theme.muted)
-            }
-            .plainRowInsets()
-            if standing != .notSetUp {
-                Button(action: backUpNow) {
-                    if working {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: Theme.Size.capsuleLabel)
-                    } else {
-                        PrimaryButtonLabel("Respaldar ahora", systemImage: "arrow.clockwise.icloud")
+            // One on top of the other, so what it said is gone before what it says comes in.
+            ZStack(alignment: .topLeading) {
+                // The room of the longest one from the start, or the drawing and the button jump as it goes on.
+                if stage != nil {
+                    ForEach([BackupStage.preparing, .uploading, .waiting], id: \.self) { one in
+                        words(title: String(localized: one.title), detail: one.detail.map { String(localized: $0) } ?? "").hidden()
                     }
                 }
-                .ticketProminent()
-                .disabled(working)
-                .listRowInsets(EdgeInsets(top: Theme.Space.l, leading: Theme.Space.none,
-                                          bottom: Theme.Space.none, trailing: Theme.Space.none))
-                .accessibilityLabel("Respaldar ahora")
-                .accessibilityIdentifier("respaldo-ahora")
+                statusWords
+                    .id(stage)
+                    .transition(isStill ? .identity : Self.takesTurns)
+            }
+            .plainRowInsets()
+            if let stage {
+                BackupDrawing(stage: stage, days: month)
+                    .plainRowInsets()
+                    .transition(.opacity)
+            }
+            if isLostFolder { lostFolderButtons } else if standing != .notSetUp { backUpButton }
+            // For whoever helps, small and last.
+            if stage == nil, let code = failureCode {
+                HintText(code)
+                    .plainRowInsets()
+                    .accessibilityIdentifier("respaldo-codigo")
             }
         }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
 
+    private var backUpButton: some View {
+        Button(action: backUpNow) {
+            if working, stage == nil {
+                ProgressView().frame(maxWidth: .infinity, minHeight: Theme.Size.capsuleLabel)
+            } else {
+                PrimaryButtonLabel("Respaldar ahora", systemImage: "arrow.clockwise.icloud")
+            }
+        }
+        .ticketProminent()
+        // Off until it is up (Torre, 2026-12-27). It lights again if it fails or iCloud has no network.
+        .disabled(stage?.isBusy ?? working)
+        .listRowInsets(Self.mainButtonInsets)
+        .accessibilityLabel("Respaldar ahora")
+        .accessibilityIdentifier("respaldo-ahora")
+    }
+
+    private static let mainButtonInsets = EdgeInsets(top: Theme.Space.l, leading: Theme.Space.none, bottom: Theme.Space.none, trailing: Theme.Space.none)
+
+    /// The picked folder doesn't open: backing up now would only fail again, so what solves it takes its place (Torre, 2026-12-27).
+    private var isLostFolder: Bool { stage == nil && pendingFix == .folder && DailyBackup.lastFailureReason?.failure == .folderGone }
+
+    @ViewBuilder private var lostFolderButtons: some View {
+        Button { if canReturnToOwn { useOwnFolder() } else { solve(.folder) } } label: {
+            if canReturnToOwn { PrimaryButtonLabel("Usar la de Spendiem en iCloud") } else { PrimaryButtonLabel("Elegir carpeta") }
+        }
+        .ticketProminent()
+        .disabled(working)
+        .listRowInsets(Self.mainButtonInsets)
+        .accessibilityIdentifier(canReturnToOwn ? "respaldo-usar-propia" : "respaldo-resolver")
+        if canReturnToOwn {
+            Button { solve(.folder) } label: { LinkActionLabel("Elegir otra carpeta") }
+                .buttonStyle(.borderless)
+                .disabled(working)
+                .plainRowInsets()
+                .accessibilityIdentifier("respaldo-resolver")
+        }
+    }
+
+    private var isStill: Bool { MotionPolicy.isStill(reduceMotion: reduceMotion) }
+
+    private static let takesTurns = AnyTransition.asymmetric(
+        insertion: .opacity.animation(.smooth(duration: Theme.Motion.Key.clears).delay(Theme.Motion.Key.hushes)),
+        removal: .opacity.animation(.smooth(duration: Theme.Motion.Key.hushes)))
+
+    private var statusWords: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            words(title: stage.map { String(localized: $0.title) } ?? standing.title,
+                  detail: stage?.detail.map { String(localized: $0) } ?? lastText)
+            if stage == nil, !isLostFolder, let fix = pendingFix { fixes(fix) }
+            if let warning = BackupSetupReminder.openingWarning(hasCloud: hasCloud, hasPassword: hasPassword, hasBackup: last != nil),
+               pendingFix != .theirPassword {
+                WarningText(warning)
+                    .accessibilityIdentifier("respaldo-solo-aqui")
+                // A failed backup already has its own retry action. Otherwise just focus the existing form.
+                if pendingFix != .ownPassword {
+                    Button { askedToWrite += 1 } label: {
+                        LinkActionLabel("Poner contraseña", alignment: .leading)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(working)
+                    .accessibilityIdentifier("respaldo-poner-contrasena")
+                }
+            }
+        }
+    }
+
+    private func words(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(title)
+                .font(.ticket(.heading))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("respaldo-estado")
+            NoteText(detail, color: Theme.muted)
+                .accessibilityIdentifier("respaldo-ultimo")
+        }
+    }
+
+    private func fixes(_ fix: DailyBackup.Failure.Fix) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
+            Button { solve(fix) } label: { LinkActionLabel(Self.title(of: fix), alignment: .leading) }
+                .buttonStyle(.borderless)
+                .disabled(working)
+                .accessibilityIdentifier("respaldo-resolver")
+            if fix == .folder, canReturnToOwn {
+                Button(action: useOwnFolder) { LinkActionLabel("Usar la de Spendiem en iCloud", alignment: .leading) }
+                    .buttonStyle(.borderless)
+                    .disabled(working)
+                    .accessibilityIdentifier("respaldo-usar-propia")
+            }
+        }
+    }
+
+    /// Somewhere to put it and something to lock it with: Spendiem does the rest.
+    private var isReady: Bool { folderName != nil && (hasPassword || hasCloud) }
+
     private var standing: BackupStanding {
-        BackupStanding(isSetUp: hasPassword && folderName != nil, last: last, cloud: cloud,
+        BackupStanding(isSetUp: isReady, last: last, cloud: cloud,
                        lastFailure: DailyBackup.lastFailure, isAside: aside != nil)
     }
 
@@ -338,41 +578,126 @@ struct BackupSettingsView: View {
     /// Where it is kept, its password and how it runs by itself: a row each.
     private var howSection: some View {
         Section {
-            Button { folderPurpose = .backup; choosingFolder = true } label: {
-                IconRow("Carpeta", systemImage: "folder") {
-                    Text(folderName ?? String(localized: "Elegir"))
-                        .font(.ticket(.detail))
-                        .foregroundStyle(folderName == nil ? Theme.brass : Theme.muted)
-                }
-            }
-            .accessibilityIdentifier("respaldo-carpeta")
+            whereRow
+            if hasCloud, !changingPassword, !wantsPassword { ownPasswordRow }
             if hasPassword, !changingPassword { passwordRows }
-            Button {
-                withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
-                    showsAutomation.toggle()
-                }
-            } label: {
-                IconRow("Cada día, solo", systemImage: "clock") { RowChevron(.discloses(showsAutomation)) }
-            }
-            .accessibilityHint("Los pasos para que se respalde solo, en Atajos")
-            .accessibilityIdentifier("respaldo-diario")
-            if showsAutomation {
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    ForEach(Self.automationSteps, id: \.self) { NoteText($0, color: Theme.ink) }
-                }
-                .padding(.vertical, Theme.Space.xxs)
-            }
         } footer: {
             HintText(folderHint)
         }
         .listRowBackground(Theme.surface)
     }
 
+    /// With iCloud nothing has to be chosen: another folder is an option, and there is a way back.
+    @ViewBuilder private var whereRow: some View {
+        if hasCloud {
+            Menu {
+                Picker("Dónde", selection: Binding { DailyBackup.folderSource == .picked } set: { picks in
+                    if !picks, canReturnToOwn { returningToOwn = true }
+                }) {
+                    Text("La carpeta de Spendiem en iCloud").tag(false)
+                    if canReturnToOwn { Text(folderName ?? "").tag(true) }
+                }
+                Button("Elegir otra carpeta", systemImage: "folder") { folderPurpose = .backup; choosingFolder = true }
+            } label: { whereLabel }
+                .disabled(working)
+                .accessibilityIdentifier("respaldo-carpeta")
+        } else {
+            Button { folderPurpose = .backup; choosingFolder = true } label: { whereLabel }
+                .disabled(working)
+                .accessibilityIdentifier("respaldo-carpeta")
+        }
+    }
+
+    private var whereLabel: some View {
+        IconRow("Dónde", systemImage: "folder", endsInWords: true) {
+            HStack(spacing: Theme.Space.s) {
+                Text(placeName ?? String(localized: "Elegir"))
+                    .font(.ticket(.detail))
+                    .foregroundStyle(folderName == nil ? Theme.brass : Theme.muted)
+                if hasCloud {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(Theme.Symbol.regular)
+                        .imageScale(.small)
+                        .foregroundStyle(Theme.faint)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private var canReturnToOwn: Bool { hasCloud && DailyBackup.folderSource == .picked }
+
+    private var placeName: String? {
+        guard folderName != nil else { return nil }
+        // A name in both languages.
+        return DailyBackup.folderSource == .picked ? folderName : "iCloud › Spendiem"
+    }
+
+    private var ownPasswordRow: some View {
+        Button {
+            if hasPassword { droppingPassword = true } else { fold { wantsPassword = true } }
+        } label: {
+            IconRow("Usar mi propia contraseña", systemImage: "lock", endsInWords: true) {
+                Text(hasPassword ? "Sí" : "No")
+                    .font(.ticket(.detail))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .accessibilityHint(hasPassword ? "Deja de usar tu contraseña para los respaldos nuevos" : "Solo quien la sepa podrá abrir tus respaldos")
+        .accessibilityIdentifier("respaldo-propia")
+    }
+
+    private func fold(_ change: () -> Void) {
+        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), change)
+    }
+
+    /// Only where it ran: the automation of 21:00 isn't needed any more.
+    @ViewBuilder private var automationSection: some View {
+        if hadAutomation, isReady {
+            Section {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text("Ya puedes borrar la automatización")
+                        .font(.ticket(.bodyStrong))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    NoteText("El respaldo se hace solo cuando abres la app. En Atajos, abre Automatización y borra la que respalda cada noche. Si la dejas, no pasa nada.")
+                }
+                .padding(.vertical, Theme.Space.xs)
+                .accessibilityElement(children: .combine)
+                Button {
+                    UserDefaults.standard.removeObject(forKey: ThisPhone.automationKey)
+                    fold { hadAutomation = false }
+                } label: { LinkActionLabel("Entendido, cerrar", alignment: .leading) }
+                    .accessibilityIdentifier("respaldo-automatizacion")
+            }
+            .listRowBackground(Theme.surface)
+        }
+    }
+
+    /// A restore that waits for iCloud says so and can be stopped; nothing has changed yet.
+    @ViewBuilder private var waitingSection: some View {
+        if waitingForCloud != nil {
+            Section {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                    NoteText("iCloud está bajando tus gastos. En cuanto termine, se restaura tu respaldo. Si sales de aquí, no se restaura.", color: Theme.ink)
+                    Spacer(minLength: Theme.Space.none)
+                    ProgressView().accessibilityHidden(true)
+                }
+                .padding(.vertical, Theme.Space.xs)
+                .accessibilityIdentifier("respaldo-esperando")
+                Button { stopWaiting() } label: { LinkActionLabel("No restaurar", alignment: .leading) }
+                    .accessibilityIdentifier("respaldo-no-restaurar")
+            }
+            .listRowBackground(Theme.surface)
+        }
+    }
+
     @ViewBuilder private var passwordRows: some View {
             Button {
                 Task { await reveal() }
             } label: {
-                IconRow("Ver contraseña", systemImage: "faceid") {
+                IconRow("Ver contraseña", systemImage: "faceid", endsInWords: true) {
                     if let shownPassword {
                         Text(shownPassword)
                             .font(.ticket(.footnote))
@@ -473,14 +798,6 @@ struct BackupSettingsView: View {
         return has + " " + rest
     }
 
-    /// How to make the nightly automation: on this screen, and said again when a restored phone
-    /// starts backing up (the automation doesn't travel either).
-    static var automationSteps: [String] {
-        [String(localized: "1. Abre Atajos → Automatización → «+»."),
-         String(localized: "2. Elige «Hora del día»: 21:00, diario, y «Ejecutar de inmediato»."),
-         String(localized: "3. Agrega la acción «Respaldar Al día».")]
-    }
-
     /// Copies «antes de restaurar» that earlier restores left inside the app, where Archivos
     /// doesn't show them (2026-11-11): each can be restored, taken out to Archivos or deleted.
     @ViewBuilder private var copiesSection: some View {
@@ -513,8 +830,14 @@ struct BackupSettingsView: View {
 
     /// Under «Carpeta»: with none picked and iCloud on, the backup already goes to iCloud (R1).
     private var folderHint: String {
-        if folderName == nil { return String(localized: "Elige una carpeta en iCloud Drive: así el respaldo vive fuera de este iPhone.") }
-        return String(localized: "Se guardan los últimos 30 días y uno por mes.")
+        if folderName == nil { return String(localized: "Elige una carpeta de otro servicio para guardar la copia fuera de este iPhone.") }
+        let runs = String(localized: "Se hace solo cada día, al abrir la app. Se guardan los últimos 30 días y uno por mes.")
+        guard DailyBackup.folderSource == .picked, let folderName else {
+            return String(localized: "Están en iCloud Drive › Spendiem. Si vacías esa carpeta, se borran tus respaldos.") + "\n" + runs
+        }
+        let warning = String(localized: "Están en «\(folderName)». Si vacías esa carpeta, se borran tus respaldos.")
+        guard isReady else { return warning }
+        return (hasCloud ? warning + " " + String(localized: "No tiene que ser esa: en «Dónde» puedes usar la de Spendiem.") : warning) + "\n" + runs
     }
 
     private var restoreSection: some View {
@@ -524,13 +847,13 @@ struct BackupSettingsView: View {
             }
             .disabled(working)
             .accessibilityIdentifier("respaldo-restaurar")
-            // The newest in iCloud opens by itself (R1); an older one, or one elsewhere, from here.
-            if DailyBackup.folderSource != .none {
-                Button { Task { await startRestoring(pickingFile: true) } } label: {
-                    IconRow("Elegir otro respaldo", systemImage: "doc") { EmptyView() }
+            // The newest opens by itself (R1); an older one, or one elsewhere, from here.
+            if folderName != nil {
+                Button { showsPrevious = true } label: {
+                    IconRow("Ver mis respaldos", systemImage: "tray.full") { RowChevron(.opens) }
                 }
                 .disabled(working)
-                .accessibilityIdentifier("respaldo-elegir-otro")
+                .accessibilityIdentifier("respaldo-anteriores")
             }
         } footer: {
             HintText("Antes de restaurar ves de qué día es y cuántos gastos trae. Nada cambia hasta que confirmas.")
@@ -538,14 +861,68 @@ struct BackupSettingsView: View {
         .listRowBackground(Theme.surface)
     }
 
+    #if DEBUG
+    /// `-centavo-carpeta-elegida`: another folder picked by hand, as whoever comes from an old version.
+    private func pickSample() {
+        let folder = URL.temporaryDirectory.appending(path: "Downloads")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? DailyBackup.choose(folder: folder)
+        folderName = DailyBackup.folderName
+    }
+
+    /// `-centavo-respaldo-ejemplo -centavo-sin-icloud`: a previous backup, now without Drive.
+    private func showSample() {
+        let said = ProcessInfo.processInfo.arguments
+        hasPassword = said.contains("-centavo-con-contrasena")
+        folderName = hasCloud ? "Spendiem" : DailyBackup.folderName
+        cloud = hasCloud ? .uploaded : nil
+        hadAutomation = said.contains("-centavo-automatizacion")
+        last = Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: AppClock.now)
+        // «-centavo-respaldo-fallo folderGone»: the first one failed, and why.
+        if let place = said.firstIndex(of: "-centavo-respaldo-fallo"), said.indices.contains(place + 1),
+           let failure = DailyBackup.Failure.saidOfABackup.first(where: { $0.name == said[place + 1] }) {
+            last = nil
+            DailyBackup.noteCause(failure == .notWritten ? CocoaError(.fileWriteNoPermission) : nil)
+            DailyBackup.noteFailure(failure, at: AppClock.now)
+        }
+    }
+    #endif
+
     // MARK: Actions
 
+    /// What solves the last failure, while no backup has worked since.
+    private var pendingFix: DailyBackup.Failure.Fix? {
+        guard let failed = DailyBackup.lastFailure, failed > (last ?? .distantPast) else { return nil }
+        return DailyBackup.lastFailureReason?.failure.fix
+    }
+
+    static func title(of fix: DailyBackup.Failure.Fix) -> String {
+        switch fix {
+        case .folder: String(localized: "Elegir carpeta")
+        case .ownPassword: String(localized: "Crear una contraseña")
+        case .theirPassword: String(localized: "Escribir mi contraseña")
+        }
+    }
+
+    private func solve(_ fix: DailyBackup.Failure.Fix) {
+        fixing = true
+        switch fix {
+        case .folder:
+            folderPurpose = .backup
+            choosingFolder = true
+        case .ownPassword, .theirPassword:
+            fold { wantsPassword = true; writesTheirs = fix == .theirPassword }
+            askedToWrite += 1
+        }
+    }
+
     private var passwordIsValid: Bool {
-        newPassword.count >= Self.minimumLength && newPassword == repeated
+        writesTheirs ? !newPassword.isEmpty && !isWrong : newPassword.count >= Self.minimumLength && newPassword == repeated
     }
 
     /// Why «Guardar contraseña» is off, once there's something typed to say it about.
     private var passwordProblem: String? {
+        if writesTheirs { return isWrong ? String(localized: "Esa contraseña no abre tus respaldos. Prueba otra vez.") : nil }
         if !newPassword.isEmpty, newPassword.count < Self.minimumLength {
             let minimum = Self.minimumLength
             return String(localized: "Mínimo \(minimum) caracteres.")
@@ -560,19 +937,22 @@ struct BackupSettingsView: View {
         return String(localized: "Escribe la contraseña con la que se guardó este respaldo.")
     }
 
+    /// The number the system gave, only while the failure is what the screen says.
+    private var failureCode: String? {
+        guard let failed = DailyBackup.lastFailure, failed > (last ?? .distantPast) else { return nil }
+        return DailyBackup.lastFailureCode()
+    }
+
     private var lastText: String {
-        guard let last else {
-            if hasPassword && folderName != nil { return String(localized: "Todavía no hay respaldo.") }
-            return String(localized: "Elige una contraseña y una carpeta; lo demás se hace solo.")
-        }
+        guard let last else { return DailyBackup.firstText(isReady: isReady) }
         let time = last.formatted(date: .omitted, time: .shortened)
         let when = AppClock.isToday(last) ? String(localized: "hoy, \(time)") : AppClock.relative(last, locale: .current)
         var text: String
         switch cloud {
-        case .uploading: text = String(localized: "Último respaldo: \(when). Guardado, aún no sube a iCloud.")
-        case .failed: text = String(localized: "Último respaldo: \(when). Guardado en el iPhone, pero no pudo subir a iCloud: revisa que tengas espacio.")
-        case .local: text = String(localized: "Último respaldo: \(when). Está solo en este iPhone: elige una carpeta en iCloud Drive.")
-        case .uploaded: text = String(localized: "Último respaldo: \(when), en iCloud.")
+        case .uploading: text = String(localized: "Último respaldo: \(when). Guardado, aún no sube a iCloud.").withSingleStops
+        case .failed: text = String(localized: "Último respaldo: \(when). Guardado en el iPhone, pero no pudo subir a iCloud: revisa que tengas espacio.").withSingleStops
+        case .local: text = String(localized: "Último respaldo: \(when). Está solo en este iPhone: elige una carpeta en iCloud Drive.").withSingleStops
+        case .uploaded: text = DailyBackup.lastPlace.map { String(localized: "Último respaldo: \(when), en \($0).") } ?? String(localized: "Último respaldo: \(when), en iCloud.")
         case nil: text = String(localized: "Último respaldo: \(when)")
         }
         if let failed = DailyBackup.lastFailure, failed > last {
@@ -580,6 +960,27 @@ struct BackupSettingsView: View {
             text += "\n" + DailyBackup.lastFailureText()
         }
         return text
+    }
+
+    /// The one their backups already have: tried on the newest before it is kept.
+    private func saveTheirs() {
+        guard passwordIsValid, !working else { return }
+        working = true
+        let secret = newPassword
+        Task {
+            let answer = await Task.detached { Result { try DailyBackup.isTheirs(secret) } }.value
+            working = false
+            guard newPassword == secret else { return }
+            switch answer {
+            case .success(true): savePassword()
+            case .success(false): isWrong = true
+            case .failure(let error): fail("No se guardó la contraseña", message(for: error))
+            }
+        }
+    }
+
+    private func keepPassword() {
+        if writesTheirs { saveTheirs() } else { savePassword() }
     }
 
     private func savePassword() {
@@ -592,12 +993,63 @@ struct BackupSettingsView: View {
             }
             return
         }
+        let defaults = UserDefaults.standard, password = newPassword
+        defaults.removeObject(forKey: DailyBackup.usesKeyKey)
+        if hasPassword, defaults.string(forKey: DailyBackup.passwordInCloudKey) == "si" {
+            // The person already said theirs goes in their iCloud: the new one too. If it can't, it is asked again.
+            Task.detached {
+                guard (try? BackupKeys.live.keepInCloud(password, now: AppClock.now)) == nil else { return }
+                UserDefaults.standard.removeObject(forKey: DailyBackup.passwordInCloudKey)
+            }
+        } else if wantsPassword {
+            // Whoever leaves the key for a password of their own doesn't want it in iCloud.
+            defaults.set("no", forKey: DailyBackup.passwordInCloudKey)
+        }
         newPassword = ""
         repeated = ""
-        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
+        fold {
             hasPassword = true
             changingPassword = false
+            wantsPassword = false
+            writesTheirs = false
         }
+        writingPassword = false
+        backUpIfFixed()
+    }
+
+    private func backUpIfFixed() {
+        guard fixing else { return }
+        fixing = false
+        backUpNow()
+    }
+
+    /// Back to the key in iCloud: the owner first, and only once the password stays kept on this
+    /// phone, where it goes on opening what it locked.
+    private func dropPassword() async {
+        guard await OwnerCheck.confirm(reason: String(localized: "Para cambiar la contraseña del respaldo.")) else { return }
+        let dropped = await Task.detached { () -> Bool in
+            guard let password = BackupPassword.read(), BackupKeys.live.keepHere(password, now: AppClock.now) else { return false }
+            UserDefaults.standard.set(true, forKey: DailyBackup.usesKeyKey)
+            guard BackupPassword.forget() else { UserDefaults.standard.removeObject(forKey: DailyBackup.usesKeyKey); return false }
+            return true
+        }.value
+        guard dropped else { return fail("No se quitó la contraseña", String(localized: "Sigue como estaba. Intenta otra vez.")) }
+        shownPassword = nil
+        fold { hasPassword = false }
+    }
+
+    /// From the list of backups: once this screen is back, so what it asks isn't dropped.
+    private func goBack(then action: @escaping () async -> Void) {
+        showsPrevious = false
+        Task {
+            try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
+            await action()
+        }
+    }
+
+    private func openPrevious(_ url: URL) async {
+        guard await OwnerCheck.confirm(reason: String(localized: "Para restaurar un respaldo.")) else { return }
+        open(url, password: BackupPassword.read())
     }
 
     /// «Cambiar contraseña» asks the owner first (2026-11-02 audit): whoever holds the phone
@@ -605,21 +1057,22 @@ struct BackupSettingsView: View {
     private func startChanging() async {
         guard await OwnerCheck.confirm(reason: String(localized: "Para cambiar la contraseña del respaldo.")) else { return }
         shownPassword = nil
-        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) { changingPassword = true }
+        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill)) { changingPassword = true }
     }
 
     private func cancelChanging() {
         newPassword = ""
         repeated = ""
-        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) { changingPassword = false }
+        fixing = false
+        fold { changingPassword = false; wantsPassword = false; writesTheirs = false }
     }
 
     /// Restoring opens a backup with the saved password and replaces everything: the owner first.
-    /// With backups in Al día's own iCloud folder, the newest opens at once (R1): its day and
+    /// With backups in Spendiem's own iCloud folder, the newest opens at once (R1): its day and
     /// count show before anything changes. Otherwise, or `pickingFile`, Archivos picks the file.
     private func startRestoring(pickingFile: Bool = false) async {
         guard await OwnerCheck.confirm(reason: String(localized: "Para restaurar un respaldo.")) else { return }
-        // With a folder picked by hand, the newest file in Al día's own one is an old one.
+        // With a folder picked by hand, the newest file in Spendiem's own one is an old one.
         if !pickingFile, DailyBackup.folderSource != .picked, let newest = await Task.detached(operation: { DailyBackup.newestInOwnCloud() }).value {
             open(newest, password: BackupPassword.read())
             return
@@ -643,23 +1096,85 @@ struct BackupSettingsView: View {
     /// The file is locked and written off the main thread: the screen keeps moving meanwhile.
     private func backUpNow() {
         guard !working else { return }
+        Task { await make() }
+    }
+
+    private func make(trustingThisPhone: Bool = false) async {
         working = true
-        Task {
-            defer { working = false }
-            do {
-                last = try await DailyBackup.runNow(in: context)
-                cloud = DailyBackup.cloudState()
-            } catch {
-                failBackup(error)
-            }
+        following?.cancel()
+        say(.preparing)
+        let began = ContinuousClock.now
+        do {
+            last = try await DailyBackup.runNow(in: context, trustingThisPhone: trustingThisPhone, reading: { month = BroughtMonth($0).days })
             aside = DailyBackup.aside
+            // Seen before it closes, however little it took.
+            try? await Task.sleep(until: began + .seconds(Theme.Motion.Key.beforeClosing))
+        } catch {
+            working = false
+            show(nil)
+            aside = DailyBackup.aside
+            return failBackup(error)
         }
+        // From here on it can be left: iCloud goes on by itself.
+        working = false
+        cloud = await look()
+        if isHere { following = Task { await follow(closing: true) } }
+    }
+
+    /// Until iCloud has it, what iCloud says. `closing`: the month becomes the key first, and is not asked to fill halfway.
+    private func follow(closing: Bool = false) async {
+        var asked = 0
+        while !Task.isCancelled {
+            let state = await look()
+            guard !Task.isCancelled else { return }
+            cloud = state
+            switch state {
+            case .uploaded: return say(stage == nil || standing != .safe ? nil : .done)
+            case .uploading: say(await Task.detached { DailyBackup.isGoingUp() }.value ? .uploading : .waiting)
+            // What failed is said in words, and iCloud tries again by itself: it goes on being asked.
+            case .failed: say(nil)
+            // In a folder outside iCloud nothing goes up.
+            case .local, nil: return say(nil)
+            }
+            asked += 1
+            let pause = asked == 1 && closing ? BackupDrawing.closing : asked < Theme.Motion.Key.firstAsks ? Theme.Motion.Key.asks : Theme.Motion.Key.laterAsks
+            try? await Task.sleep(for: .seconds(pause))
+        }
+    }
+
+    private func look() async -> DailyBackup.CloudState? { await Task.detached { DailyBackup.cloudState() }.value }
+
+    /// The list slides its rows by itself, even with no animation asked for: without movement it is told not to.
+    private func show(_ next: BackupStage?) {
+        var how = Transaction()
+        how.disablesAnimations = isStill
+        withTransaction(how) { stage = next }
+    }
+
+    private func say(_ next: BackupStage?) {
+        guard next != stage else { return }
+        show(next)
+        if voiceOver, let next { AccessibilityNotification.Announcement(String(localized: next.title)).post() }
+    }
+
+    /// Kept somewhere else from now on: one is made there at once, or what the screen says would be of the other place.
+    private func backUpAfterMoving() {
+        guard isReady, ((try? context.fetchCount(FetchDescriptor<Expense>())) ?? 0) > 0 else { return }
+        backUpNow()
+    }
+
+    private func useOwnFolder() {
+        guard DailyBackup.useOwnCloud() else { return fail("No se pudo usar esa carpeta", String(localized: "Elige otra.")) }
+        folderName = DailyBackup.folderName
+        aside = DailyBackup.aside
+        fixing = false
+        backUpAfterMoving()
     }
 
     /// A backup that did nothing because another one is being written isn't a problem to show.
     private func failBackup(_ error: Error) {
         if case DailyBackup.Failure.busy = error { return }
-        fail("No se pudo respaldar", message(for: error))
+        fail("No se pudo respaldar", message(for: error), fix: (error as? DailyBackup.Failure)?.fix)
     }
 
     /// After the dialog: the owner first, like «Cambiar contraseña» and restoring. Whoever holds
@@ -669,28 +1184,19 @@ struct BackupSettingsView: View {
         guard await OwnerCheck.confirm(reason: String(localized: "Para respaldar desde este iPhone aunque tenga menos.")) else { return }
         // Again: «Respaldar ahora» may have been tapped while Face ID was asking.
         guard !working else { return }
-        working = true
-        defer { working = false }
-        do {
-            last = try await DailyBackup.runNow(in: context, trustingThisPhone: true)
-            cloud = DailyBackup.cloudState()
-        } catch {
-            failBackup(error)
-        }
-        aside = DailyBackup.aside
+        await make(trustingThisPhone: true)
     }
 
     private func open(_ url: URL, password: String?, typed: Bool = false) {
         fileToOpen = url
         wrongTry = false
-        guard let password else { askingPassword = true; return }
         working = true
         // The key takes a moment to derive: off the main thread, so the screen doesn't freeze.
         Task {
             defer { working = false }
             do {
-                let payload = try await Task.detached { try DailyBackup.read(url, password: password) }.value
-                openedWith = password
+                let (payload, secret) = try await Task.detached { try DailyBackup.open(url, password: password) }.value
+                openedWith = secret
                 safetyPlan = DailyBackup.safetyPlan(in: context)
                 pending = payload
             } catch DailyBackup.Failure.unreadable(.wrongPassword) {
@@ -710,15 +1216,12 @@ struct BackupSettingsView: View {
         pending = nil
         guard !working else { return }
         // Asked once, before anything: restoring over half of iCloud doubles the other half.
-        if chosen == nil, !anyway, CloudImport.isPending {
-            // The confirmation is still closing: a moment before the next alert. Cleared first, so
-            // one that iOS dropped can be asked again.
-            stillDownloading = nil
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
-                stillDownloading = payload
+        if chosen == nil {
+            switch CloudImport.state {
+            case .coming: return waitForCloud(then: payload)
+            case .unknown where !anyway: return askAboutCloud(payload)
+            case .unknown, .done, .noCloud: break
             }
-            return
         }
         if chosen == nil, DailyBackup.safetyPlan(in: context) == .askWhere {
             askCopyFolder(for: payload)
@@ -737,13 +1240,19 @@ struct BackupSettingsView: View {
             defer { working = false; replacing = false }
             do {
                 let copy = try await DailyBackup.restoreKeepingCopy(payload, in: context, password: password,
-                                                                    copyInto: chosen)
+                                                                    copyInto: chosen, isStill: { anyway || CloudImport.state != .coming })
                 DailyBackup.noteRestored()
+                // The person already chose: a new iPhone has nothing left to ask.
+                NewPhone.shared.finish()
+                // With iCloud there is nothing to set up: the backups go on with the password that opened this one.
+                if hasCloud, DailyBackup.adopt(password) { hasPassword = true }
                 let offers = !DailyBackup.isSetUp
                 notSetUp = offers
-                outcome = RestoreOutcome(summary: payload.summary, copy: copy, copyUsesSavedPassword: saved != nil,
+                outcome = RestoreOutcome(summary: payload.summary, copy: copy, copyUsesSavedPassword: saved != nil, copyUsesKey: BackupKey.isMade(password),
                                          offersSetUp: offers, hasPassword: BackupPassword.lookup() != .missing)
                 aside = DailyBackup.aside
+            } catch DailyBackup.Failure.cloudMoved {
+                waitForCloud(then: payload)
             } catch DailyBackup.Failure.copyNotSaved where chosen == nil {
                 // The backup's folder didn't take the copy: another one, or nothing is restored.
                 needsCopyFolder = payload
@@ -759,6 +1268,37 @@ struct BackupSettingsView: View {
                 fail("No se pudo restaurar", message(for: error))
             }
         }
+    }
+
+    /// The confirmation is still closing: a moment before the next alert. Cleared first, so one that
+    /// iOS dropped can be asked again.
+    private func askAboutCloud(_ payload: BackupPayload) {
+        cloudUnknown = nil
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
+            cloudUnknown = payload
+        }
+    }
+
+    /// Until iCloud ends, and then it goes on by itself; without a word from it, the person decides.
+    private func waitForCloud(then payload: BackupPayload) {
+        waitingForCloud?.cancel()
+        waitingForCloud = Task { @MainActor in
+            // At least a moment: «Seguir esperando» is answered with a wait, not with the same question.
+            var looks = Theme.Motion.Restore.leastLooks
+            while CloudImport.state == .coming || (CloudImport.state == .unknown && looks > 0) {
+                looks -= 1
+                try? await Task.sleep(for: Theme.Motion.Restore.expensesLook)
+                guard !Task.isCancelled else { return }
+            }
+            waitingForCloud = nil
+            restore(payload)
+        }
+    }
+
+    private func stopWaiting() {
+        waitingForCloud?.cancel()
+        waitingForCloud = nil
     }
 
     private func askCopyFolder(for payload: BackupPayload) {
@@ -781,13 +1321,17 @@ struct BackupSettingsView: View {
         case (.safetyCopy(let payload), let url?):
             restore(payload, copyInto: url)
         case (.safetyCopy, nil):
-            fail("No se restauró nada", String(localized: "Sin una carpeta donde guardar la copia de lo que hay en este iPhone, Al día no reemplaza tus datos."))
+            fail("No se restauró nada", String(localized: "Sin una carpeta donde guardar la copia de lo que hay en este iPhone, Spendiem no reemplaza tus datos."))
         case (.keepBackingUp, let url?):
             if useFolder(url) { finishSetUp(localOnly: !DailyBackup.isInCloud(url)) }
         case (.backup, let url?):
-            if useFolder(url) { localFolder = !DailyBackup.isInCloud(url) }
+            guard useFolder(url) else { fixing = false; return }
+            localFolder = !DailyBackup.isInCloud(url)
+            // Only here, it is asked first whether to use it like that.
+            fixing = false
+            if !localFolder { backUpAfterMoving() }
         case (.keepBackingUp, nil), (.backup, nil):
-            break
+            fixing = false
         }
     }
 
@@ -811,7 +1355,7 @@ struct BackupSettingsView: View {
         settingUp = true
         defer { settingUp = false }
         guard await OwnerCheck.confirm(reason: String(localized: "Para seguir respaldando en este iPhone.")) else { return }
-        if BackupPassword.lookup() == .missing {
+        if BackupPassword.lookup() == .missing, !BackupKey.isMade(openedWith ?? "") {
             guard let openedWith, BackupPassword.save(openedWith) else {
                 fail("No se guardó la contraseña", String(localized: "Créala en esta pantalla, en «Contraseña», y elige la carpeta."))
                 return
@@ -846,9 +1390,7 @@ struct BackupSettingsView: View {
         if localOnly {
             text += " " + String(localized: "Esa carpeta está solo en este iPhone: si lo pierdes, el respaldo se pierde con él. Mejor elige una dentro de iCloud Drive.")
         }
-        let missing = String(localized: "Falta crear en este iPhone la automatización de cada día:")
-        let steps = automationSteps.joined(separator: "\n")
-        return "\(text)\n\n\(missing)\n\(steps)"
+        return text + "\n\n" + String(localized: "Desde ahora se hace solo cada día, al abrir la app.")
     }
 
     // MARK: Copies left inside the app
@@ -883,7 +1425,7 @@ struct BackupSettingsView: View {
 
     static func question(_ what: String, plan: BackupSafetyPlan, folder: String?,
                          keepsSubscriptions: Bool = false) -> String {
-        let replaces = String(localized: "Reemplaza todo lo que hay en este iPhone, y en tus otros dispositivos si usan Al día con iCloud.")
+        let replaces = String(localized: "Reemplaza todo lo que hay en este iPhone, y en tus otros dispositivos si usan Spendiem con iCloud.")
         let copy: String
         switch plan {
         case .copyToFolder:
@@ -919,7 +1461,9 @@ struct BackupSettingsView: View {
             let folder = copy.folderName
             let name = copy.name
             text += " " + String(localized: "Lo que había antes quedó en la carpeta «\(folder)», como «\(name)».")
-            if outcome.copyUsesSavedPassword {
+            if outcome.copyUsesKey {
+                text += " " + String(localized: "Puedes abrir esa copia en este iPhone.")
+            } else if outcome.copyUsesSavedPassword {
                 text += " " + String(localized: "Se abre con la contraseña del respaldo de este iPhone.")
             } else {
                 text += " " + String(localized: "Se abre con la misma contraseña de este respaldo.")
@@ -934,10 +1478,8 @@ struct BackupSettingsView: View {
         } else {
             keep = String(localized: "«Seguir respaldando aquí» guarda en este iPhone la contraseña con la que abriste este respaldo y usa su misma carpeta, o te pide elegirla.")
         }
-        let automation = String(localized: "También hay que crear aquí la automatización de cada día:")
-        let steps = automationSteps.joined(separator: "\n")
         let reminder = BackupSetupReminder.text
-        return "\(text)\n\n\(reminder) \(keep)\n\n\(automation)\n\(steps)"
+        return "\(text)\n\n\(reminder) \(keep)"
     }
 
     /// `true` while there's something to show: an alert's flag from an optional.
@@ -946,7 +1488,8 @@ struct BackupSettingsView: View {
     }
 
     /// An alert that says what didn't work in its title, and why or what to do below.
-    private func fail(_ title: LocalizedStringResource, _ detail: String) {
+    private func fail(_ title: LocalizedStringResource, _ detail: String, fix: DailyBackup.Failure.Fix? = nil) {
+        problemFix = fix
         problemTitle = String(localized: title)
         problem = detail
     }
@@ -996,6 +1539,8 @@ struct RestoreOutcome: Equatable {
     var copy: DailyBackup.SafetyCopy?
     /// The copy is locked with this phone's password, not with the one typed for the file.
     var copyUsesSavedPassword: Bool
+    /// It is locked with Spendiem's key: nothing to remember.
+    var copyUsesKey = false
     /// The daily backup isn't set up on this phone: «Seguir respaldando aquí» / «Ahora no».
     var offersSetUp: Bool
     /// This phone already has a backup password (only the folder is missing).
@@ -1008,11 +1553,12 @@ private struct RestoreAlerts: ViewModifier {
     @Binding var pending: BackupPayload?
     @Binding var outcome: RestoreOutcome?
     @Binding var needsCopyFolder: BackupPayload?
-    @Binding var stillDownloading: BackupPayload?
+    @Binding var cloudUnknown: BackupPayload?
     let question: String
     let done: String
     let restore: (BackupPayload) -> Void
     let restoreAnyway: (BackupPayload) -> Void
+    let keepWaiting: (BackupPayload) -> Void
     let pickCopyFolder: (BackupPayload) -> Void
     let keep: () -> Void
     let later: () -> Void
@@ -1025,14 +1571,12 @@ private struct RestoreAlerts: ViewModifier {
             } message: {
                 Text(question)
             }
-            .alert("iCloud sigue bajando tus gastos", isPresented: BackupSettingsView.shown($stillDownloading)) {
-                Button("Esperar", role: .cancel) { stillDownloading = nil }
-                Button("Restaurar de todos modos", role: .destructive) {
-                    if let stillDownloading { restoreAnyway(stillDownloading) }
-                    stillDownloading = nil
-                }
+            .alert("No se sabe si iCloud ya terminó", isPresented: BackupSettingsView.shown($cloudUnknown)) {
+                Button("Seguir esperando") { if let cloudUnknown { keepWaiting(cloudUnknown) } }
+                Button("Restaurar ahora", role: .destructive) { if let cloudUnknown { restoreAnyway(cloudUnknown) } }
+                Button("No restaurar", role: .cancel) { cloudUnknown = nil }
             } message: {
-                Text("Si restauras ahora, algunos gastos pueden quedar repetidos. Con internet, espera un momento y vuelve a restaurar.")
+                Text("Si restauras ahora y luego bajan más gastos, algunos pueden quedar repetidos. Revisa que tengas internet.")
             }
             .alert("Listo", isPresented: BackupSettingsView.shown($outcome)) {
                 if outcome?.offersSetUp == true {
@@ -1055,7 +1599,7 @@ private struct RestoreAlerts: ViewModifier {
 
 extension UTType {
     /// The backup file, so the picker doesn't grey it out.
-    static let aldiaBackup = UTType(exportedAs: "com.blandisc.centavo.respaldo", conformingTo: .data)
+    static let spendiemBackup = UTType(exportedAs: "com.blandisc.centavo.respaldo", conformingTo: .data)
 }
 
 #Preview {

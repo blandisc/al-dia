@@ -57,6 +57,7 @@ public enum CaptureGuard {
                                 currency: currency, fromNotice: fromNotice)
         let sameSource = recent.contains { previous in
             previous.fromNotice == fromNotice && previous.amount == amount
+                && sameCurrency(previous.currency, currency)
                 && key(previous.merchant) == key(merchant)
                 && key(previous.card ?? "") == key(card ?? "")
                 && abs(previous.date.timeIntervalSince(date)) <= duplicateWindow
@@ -68,15 +69,23 @@ public enum CaptureGuard {
             guard let partner = free.firstIndex(where: {
                 $0 != marked && $0.fromNotice != marked.fromNotice && $0.date <= marked.date && alike($0, marked)
             }) else { continue }
-            let partnerCapture = free[partner]
-            free.removeAll { $0 == partnerCapture || $0 == marked }
+            free.remove(at: partner)
+            if let index = free.firstIndex(of: marked) { free.remove(at: index) }
         }
         return free.contains { $0.fromNotice != fromNotice && alike($0, new) } ? .duplicate : .save
     }
 
+    /// Compare spellings, without assuming a main currency for unpinned captures.
+    private static func sameCurrency(_ lhs: String?, _ rhs: String?) -> Bool {
+        func code(_ marker: String?) -> String {
+            CurrencyResolver.isoCode(for: marker, primary: "") ?? key(marker ?? "")
+        }
+        return code(lhs) == code(rhs)
+    }
+
     /// The same payment told by the other automation.
     private static func alike(_ one: RecentCapture, _ other: RecentCapture) -> Bool {
-        guard one.amount == other.amount, key(one.currency ?? "") == key(other.currency ?? ""),
+        guard one.amount == other.amount, sameCurrency(one.currency, other.currency),
               abs(one.date.timeIntervalSince(other.date)) <= otherSourceWindow else { return false }
         let sameCard = !key(one.card ?? "").isEmpty && key(one.card ?? "") == key(other.card ?? "")
         return sameCard || shopsAlike(one.merchant, other.merchant)

@@ -1,0 +1,905 @@
+{
+  "ajustes" : {
+    "fijosPorEmpezar" : "[{\"id\":\"50A56E1A-84F3-4D7D-B327-C9327050C689\",\"merchant\":\"Curso\",\"firstDate\":821462400,\"amount\":\"1500\",\"currency\":\"MXN\",\"made\":820004192.948747,\"category\":\"Servicios\"}]",
+    "monthlyBudget" : "8000",
+    "suscripciones" : "[{\"name\":\"Música\",\"merchants\":[],\"changed\":820004192.577979,\"icon\":\"music.note\",\"marks\":{\"2026-09-06\":{\"payment\":{\"date\":810403200,\"merchant\":\"Música\",\"amount\":\"129\"}}},\"id\":\"34AD91E8-8228-4A5E-BDCA-7BCAE824BCDB\",\"terms\":[{\"firstDay\":\"2026-09-06\",\"currency\":\"MXN\",\"day\":6,\"fromDay\":\"2026-09-06\",\"estimated\":false,\"amount\":\"129\"}],\"color\":0},{\"name\":\"Clases\",\"merchants\":[],\"changed\":820004192.590812,\"icon\":\"tag\",\"marks\":{\"2026-09-07\":{\"payment\":{\"date\":810489600,\"amount\":\"450\",\"merchant\":\"Clases\"}}},\"id\":\"004693E3-185F-4F98-BDE8-BDC888C2DA38\",\"terms\":[{\"firstDay\":\"2026-09-07\",\"day\":7,\"amount\":\"450\",\"currency\":\"MXN\",\"fromDay\":\"2026-09-07\",\"estimated\":false}],\"color\":1},{\"name\":\"Clases\",\"merchants\":[],\"changed\":820004192.600892,\"icon\":\"tag\",\"marks\":{\"2026-09-07\":{\"payment\":{\"amount\":\"450\",\"date\":810489620,\"merchant\":\"Clases\"}}},\"id\":\"50413D71-056D-42EB-A361-403B2DC12F30\",\"terms\":[{\"firstDay\":\"2026-09-07\",\"day\":7,\"amount\":\"450\",\"currency\":\"MXN\",\"fromDay\":\"2026-09-07\",\"estimated\":false}],\"color\":2},{\"settled\":820004192.838793,\"name\":\"Película\",\"merchants\":[],\"changed\":820004193.613192,\"icon\":\"tag\",\"marks\":{\"2026-09-09\":{\"payment\":{\"date\":810662400,\"amount\":\"219\",\"merchant\":\"Película\"}}},\"id\":\"BB6552F1-5AF1-4556-90A3-CC839AF4622F\",\"terms\":[{\"firstDay\":\"2026-09-09\",\"day\":9,\"amount\":\"219\",\"currency\":\"MXN\",\"fromDay\":\"2026-09-09\",\"estimated\":false}],\"untilDay\":\"2026-11-20\",\"color\":3}]"
+  },
+  "dinero" : [
+    "Cuenta inventada 45321.07 2026-11",
+    "Sueldo inventado 30000.5"
+  ],
+  "gastos" : [
+    {
+      "amount" : "8000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 809884800,
+      "fixedID" : "F78B59A7-CAF3-45FC-B564-527B21952B8F",
+      "merchant" : "Renta",
+      "repeatDay" : 31,
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 817747200
+    },
+    {
+      "amount" : "48.5",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 809964000,
+      "displayName" : "Nombre puesto a mano",
+      "latitude" : 19.4,
+      "longitude" : -99.1,
+      "merchant" : "Tienda inventada",
+      "placeName" : "Lugar inventado",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810144000,
+      "fixedID" : "89A691E3-8CAC-43C1-95AA-5A4D7FC62F7E",
+      "merchant" : "Colegio",
+      "repeatDay" : 3,
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 818006400
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810144000,
+      "fixedID" : "F889259A-1D5D-4429-8F17-92A31228CE5E",
+      "merchant" : "Colegio",
+      "repeatDay" : 3,
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 818006400
+    },
+    {
+      "amount" : "310",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 810154000.25,
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810230400,
+      "fixedID" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "merchant" : "Gimnasio",
+      "repeatRule" : "semanas:1",
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 819302400
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810316800,
+      "fixedID" : "0EC23AB9-C078-4719-BDC8-A1574CB1FF4F",
+      "merchant" : "Taller",
+      "repeatDay" : 5,
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 818179200
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810316820,
+      "fixedID" : "59C4292F-0BF8-4638-A481-8BF17505A4C9",
+      "merchant" : "Taller",
+      "repeatDay" : 5,
+      "repeatsMonthly" : true,
+      "repeatsThrough" : 818179200
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 810344000.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "129",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810403200,
+      "merchant" : "Música",
+      "rawAmount" : "$129"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810489600,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810489620,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "-230",
+      "category" : "Despensa",
+      "countedAmount" : "0",
+      "currencyMarker" : "$",
+      "date" : 810534000.75,
+      "latitude" : 19.403,
+      "longitude" : -99.1,
+      "merchant" : "Farmacia inventada",
+      "placeName" : "Lugar inventado",
+      "uncountedReason" : "Trabajo"
+    },
+    {
+      "amount" : "99",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810576000,
+      "fixedID" : "BA1FD507-E8AA-4BC2-B746-0FC856D39A4B",
+      "fixedOf" : "BA1FD507-E8AA-4BC2-B746-0FC856D39A4B",
+      "isRepeat" : true,
+      "merchant" : "Revista"
+    },
+    {
+      "amount" : "219",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810662400,
+      "merchant" : "Película",
+      "rawAmount" : "$219"
+    },
+    {
+      "amount" : "0.99",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 810724001,
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 810835200,
+      "fixedID" : "8285C132-5698-4EA2-BCC4-1924E40E9852",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "48.5",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 810914001.25,
+      "displayName" : "Nombre puesto a mano",
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "310",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 811104001.5,
+      "latitude" : 19.406,
+      "longitude" : -99.1,
+      "merchant" : "Cine inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 811294001.75,
+      "merchant" : "Farmacia inventada"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 811440000,
+      "fixedID" : "4235E061-B943-44CF-80D2-10E10CC8B623",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "-230",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 811484002,
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "0.99",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 811674002.25,
+      "latitude" : 19.409,
+      "longitude" : -99.1,
+      "merchant" : "Café inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "48.5",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 811864002.5,
+      "displayName" : "Nombre puesto a mano",
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812044800,
+      "fixedID" : "979A31EA-A2EE-4989-B0AD-7BBA82D08026",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "310",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 812054002.75,
+      "merchant" : "Farmacia inventada"
+    },
+    {
+      "amount" : "1234.56",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 812244003,
+      "latitude" : 19.412,
+      "longitude" : -99.1,
+      "merchant" : "Tienda inventada",
+      "placeName" : "Lugar inventado",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "-230",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "countedAmount" : "0",
+      "currencyMarker" : "MXN",
+      "date" : 812434003.25,
+      "merchant" : "Café inventada",
+      "uncountedReason" : "Trabajo"
+    },
+    {
+      "amount" : "8250",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812476800,
+      "fixedID" : "896C7F6B-90B9-4E85-AB84-D3FC4A90F92D",
+      "fixedOf" : "F78B59A7-CAF3-45FC-B564-527B21952B8F",
+      "isRepeat" : true,
+      "merchant" : "Renta"
+    },
+    {
+      "amount" : "0.99",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 812624003.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812649600,
+      "fixedID" : "9892AC77-6A8C-40F7-BE1B-C57E99E4656E",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812736000,
+      "fixedID" : "0A5B2709-CEB6-46C2-9160-7291B1F9768C",
+      "fixedOf" : "F889259A-1D5D-4429-8F17-92A31228CE5E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812736000,
+      "fixedID" : "60B578E4-EE12-404F-9F00-49796779200B",
+      "fixedOf" : "89A691E3-8CAC-43C1-95AA-5A4D7FC62F7E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "48.5",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 812814003.75,
+      "displayName" : "Nombre puesto a mano",
+      "latitude" : 19.415,
+      "longitude" : -99.1,
+      "merchant" : "Farmacia inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812908800,
+      "fixedID" : "D2682C87-619A-472F-819A-B89675343C0F",
+      "fixedOf" : "0EC23AB9-C078-4719-BDC8-A1574CB1FF4F",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812908800,
+      "fixedID" : "E3939110-6159-4863-92E1-77CBCB79426B",
+      "fixedOf" : "59C4292F-0BF8-4638-A481-8BF17505A4C9",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "129",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 812991600,
+      "merchant" : "Música",
+      "rawAmount" : "$129"
+    },
+    {
+      "amount" : "310",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 813004004,
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813078000,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813078020,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "99",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813168000,
+      "fixedID" : "C83C1264-736D-4E81-8493-31275B8A11CC",
+      "fixedOf" : "BA1FD507-E8AA-4BC2-B746-0FC856D39A4B",
+      "isRepeat" : true,
+      "merchant" : "Revista"
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 813194004.25,
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "219",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813250800,
+      "merchant" : "Película",
+      "rawAmount" : "$219"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813254400,
+      "fixedID" : "364557E4-F61C-4D87-BBE3-3CF75A5D1D12",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "-230",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 813384004.5,
+      "latitude" : 19.418,
+      "longitude" : -99.1,
+      "merchant" : "Cine inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "0.99",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 813574004.75,
+      "merchant" : "Farmacia inventada"
+    },
+    {
+      "amount" : "48.5",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 813764005,
+      "displayName" : "Nombre puesto a mano",
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 813859200,
+      "fixedID" : "E3A2EA9F-A027-4E09-AEA2-DA13870F6436",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "310",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 813954005.25,
+      "latitude" : 19.421,
+      "longitude" : -99.1,
+      "merchant" : "Café inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 814144005.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "-230",
+      "card" : "Banco morado",
+      "countedAmount" : "0",
+      "currencyMarker" : "USD",
+      "date" : 814334005.75,
+      "merchant" : "Farmacia inventada",
+      "uncountedReason" : "Trabajo"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 814464000,
+      "fixedID" : "41D17B25-DB2C-4F7B-8D75-C00B73C158FC",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "0.99",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 814524006,
+      "latitude" : 19.424,
+      "longitude" : -99.1,
+      "merchant" : "Tienda inventada",
+      "placeName" : "Lugar inventado",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "48.5",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 814714006.25,
+      "displayName" : "Nombre puesto a mano",
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "310",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 814904006.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815068800,
+      "fixedID" : "95757F8D-D8FC-4782-BE3E-EB9B07FAF14B",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "1234.56",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 815094006.75,
+      "latitude" : 19.427,
+      "longitude" : -99.1,
+      "merchant" : "Farmacia inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "8000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815155200,
+      "fixedID" : "F75651D7-7C40-4A0D-8A9B-3B90D02B4C92",
+      "fixedOf" : "F78B59A7-CAF3-45FC-B564-527B21952B8F",
+      "isRepeat" : true,
+      "merchant" : "Renta"
+    },
+    {
+      "amount" : "-230",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 815284007,
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815414400,
+      "fixedID" : "8994E51A-646A-4669-9211-FE064F8B984D",
+      "fixedOf" : "F889259A-1D5D-4429-8F17-92A31228CE5E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815414400,
+      "fixedID" : "E9E54D51-8C53-42FF-B9BD-23CAF540F255",
+      "fixedOf" : "89A691E3-8CAC-43C1-95AA-5A4D7FC62F7E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "0.99",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 815474007.25,
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815587200,
+      "fixedID" : "7E2B379F-5D61-4AE9-9F1C-39544A8BB115",
+      "fixedOf" : "59C4292F-0BF8-4638-A481-8BF17505A4C9",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815587200,
+      "fixedID" : "FC033A75-2A03-4C5D-8690-9D2B9BE0A951",
+      "fixedOf" : "0EC23AB9-C078-4719-BDC8-A1574CB1FF4F",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "48.5",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 815664007.5,
+      "displayName" : "Nombre puesto a mano",
+      "latitude" : 19.43,
+      "longitude" : -99.1,
+      "merchant" : "Cine inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "129",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815670000,
+      "merchant" : "Música",
+      "rawAmount" : "$129"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815673600,
+      "fixedID" : "7EED8BE8-CB6B-45B0-B9B7-0EDD99B407D5",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815756400,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815756420,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "99",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815846400,
+      "fixedID" : "FF2857D3-DEE0-4F84-BEED-005F253BF37D",
+      "fixedOf" : "BA1FD507-E8AA-4BC2-B746-0FC856D39A4B",
+      "isRepeat" : true,
+      "merchant" : "Revista"
+    },
+    {
+      "amount" : "310",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 815854007.75,
+      "merchant" : "Farmacia inventada"
+    },
+    {
+      "amount" : "219",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 815929200,
+      "merchant" : "Película",
+      "rawAmount" : "$219"
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 816044008,
+      "merchant" : "Tienda inventada",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "-230",
+      "category" : "Despensa",
+      "countedAmount" : "0",
+      "currencyMarker" : "$",
+      "date" : 816234008.25,
+      "latitude" : 19.433,
+      "longitude" : -99.1,
+      "merchant" : "Café inventada",
+      "placeName" : "Lugar inventado",
+      "uncountedReason" : "Trabajo"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 816278400,
+      "fixedID" : "C07CD617-992F-43F4-9A66-1B8FFDC1F8F1",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "0.99",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 816424008.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "48.5",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 816614008.75,
+      "displayName" : "Nombre puesto a mano",
+      "merchant" : "Farmacia inventada"
+    },
+    {
+      "amount" : "310",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 816804009,
+      "latitude" : 19.436,
+      "longitude" : -99.1,
+      "merchant" : "Tienda inventada",
+      "placeName" : "Lugar inventado",
+      "rawAmount" : "$48.50"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 816883200,
+      "fixedID" : "1627E7A7-B656-4415-B398-7873A91A7BCA",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "1234.56",
+      "card" : "Banco azul",
+      "category" : "Ropa",
+      "currencyMarker" : "MXN",
+      "date" : 816994009.25,
+      "merchant" : "Café inventada"
+    },
+    {
+      "amount" : "-230",
+      "card" : "Banco morado",
+      "currencyMarker" : "USD",
+      "date" : 817184009.5,
+      "merchant" : "Cine inventada"
+    },
+    {
+      "amount" : "0.99",
+      "category" : "Despensa",
+      "currencyMarker" : "$",
+      "date" : 817374009.75,
+      "latitude" : 19.439,
+      "longitude" : -99.1,
+      "merchant" : "Farmacia inventada",
+      "placeName" : "Lugar inventado"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 817488000,
+      "fixedID" : "B1E4C77A-EFF6-4A94-A8B6-F8AF33F68E3C",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "8000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 817747200,
+      "fixedID" : "D8B1595B-9082-4E8B-9CFF-D1BFBA7965C7",
+      "fixedOf" : "F78B59A7-CAF3-45FC-B564-527B21952B8F",
+      "isRepeat" : true,
+      "merchant" : "Renta"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818006400,
+      "fixedID" : "E7D3EF31-D5A5-44B1-B44E-B325D830363A",
+      "fixedOf" : "F889259A-1D5D-4429-8F17-92A31228CE5E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "5000",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818006400,
+      "fixedID" : "F697DC6A-E63C-42BB-8D7A-816B4AEE81DC",
+      "fixedOf" : "89A691E3-8CAC-43C1-95AA-5A4D7FC62F7E",
+      "isRepeat" : true,
+      "merchant" : "Colegio"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818092800,
+      "fixedID" : "F2770571-5846-4EDF-911F-E998FBB9C3EB",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818179200,
+      "fixedID" : "8E420C79-D7E3-46DC-B597-671A4B1987F2",
+      "fixedOf" : "59C4292F-0BF8-4638-A481-8BF17505A4C9",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "700",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818179200,
+      "fixedID" : "581B3C24-7D39-4AFC-B57B-023605E5406A",
+      "fixedOf" : "0EC23AB9-C078-4719-BDC8-A1574CB1FF4F",
+      "isRepeat" : true,
+      "merchant" : "Taller"
+    },
+    {
+      "amount" : "129",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818262000,
+      "merchant" : "Música",
+      "rawAmount" : "$129"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818348400,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "450",
+      "card" : "Banco azul",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818348420,
+      "merchant" : "Clases",
+      "rawAmount" : "$450"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 818697600,
+      "fixedID" : "69D13447-8458-4D81-89FD-B03A4E84CACD",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    },
+    {
+      "amount" : "300",
+      "category" : "Servicios",
+      "currencyMarker" : "MXN",
+      "date" : 819302400,
+      "fixedID" : "086E6853-C734-410B-B1A6-F17AA5602362",
+      "fixedOf" : "4053F79C-54A4-46C8-8658-076EB272B2B5",
+      "isRepeat" : true,
+      "merchant" : "Gimnasio"
+    }
+  ]
+}

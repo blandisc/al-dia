@@ -1,10 +1,78 @@
 import CoreLocation
 import XCTest
 
-/// Uses the app the way a person does and checks what comes out. Each test starts from a
-/// fresh in-memory store, so none depends on another.
 @MainActor
 extension XCTestCase {
+    /// The keyboard can already be gone while the page is still moving. Wait for three
+    /// identical readings, independently of whether the layout passes the assertions.
+    @discardableResult
+    func settled<T: Equatable>(_ name: String, file: StaticString = #filePath, line: UInt = #line,
+                               read: () -> T) -> T {
+        let deadline = ContinuousClock.now + .seconds(6)
+        var previous = read()
+        var matches = 0
+        while ContinuousClock.now < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+            let current = read()
+            matches = current == previous ? matches + 1 : 0
+            if matches == 2 { return current }
+            previous = current
+        }
+        XCTFail("No se estabilizó \(name). Última medida: \(previous)", file: file, line: line)
+        return previous
+    }
+
+    fileprivate func addExpenseButton(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == 'Anotar gasto' OR label == 'Add expense'")).firstMatch
+    }
+
+    fileprivate func homeLayout(of element: XCUIElement, in app: XCUIApplication) -> HomeLayout {
+        let plus = addExpenseButton(in: app)
+        let nav = app.navigationBars.firstMatch
+        let bars = [app.tabBars.firstMatch, app.toolbars.firstMatch]
+        return HomeLayout(window: app.windows.firstMatch.frame, row: element.exists ? element.frame : .zero,
+                          navigation: nav.exists ? nav.frame : nil, bars: bars.compactMap { $0.exists ? $0.frame : nil },
+                          plus: plus.exists ? plus.frame : nil)
+    }
+
+    /// On «Hoy», XCTest still calls a button behind the glass hittable. Drag from the list
+    /// and hold so a small correction doesn't fling the button behind the opposite bar.
+    @discardableResult
+    func revealOnHome(_ element: XCUIElement, in app: XCUIApplication, towardTop: Bool = false,
+                      file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let window = app.windows.firstMatch
+        let surface: XCUIElement = ProcessInfo.processInfo.environment["CENTAVO_ABIERTO"] != nil ? window : app
+        for attempt in 0...30 {
+            let layout = settled("el renglón y las barras de Hoy", file: file, line: line) {
+                homeLayout(of: element, in: app)
+            }
+            if layout.fits, element.isHittable { return element }
+            guard attempt < 30 else {
+                XCTFail("No quedó completo entre las barras: \(element), \(layout)", file: file, line: line)
+                break
+            }
+            let back = layout.row.isEmpty ? towardTop : layout.row.minY < layout.top
+            let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.42 : 0.70))
+            let end = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: back ? 0.70 : 0.42))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        return element
+    }
+
+    /// On the closed Duo the system can move Back to a side toolbar.
+    func backFromBackup(in app: XCUIApplication) {
+        let back = app.navigationBars.buttons.firstMatch
+        if back.exists && back.isHittable {
+            back.tap()
+        } else {
+            // En el Duo cerrado «‹» va a la derecha, bajo la hora, fuera de la barra; XCTest la llama Other.
+            let names = ["Atrás", "Back", "Ajustes", "Settings", "BackButton"]
+            let side = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)).firstMatch
+            XCTAssertTrue(side.waitForExistence(timeout: 5), "Falta la flecha de regreso")
+            side.tap()
+        }
+    }
+
     /// «Presupuesto» in «Más» (2026-11-11: it was «Presupuesto del mes»). The carousel's page dot
     /// is a button called «Presupuesto» too, 44 pt wide: the menu's is the wide one.
     func budgetMenuItem(_ app: XCUIApplication) -> XCUIElement {
@@ -17,6 +85,8 @@ extension XCTestCase {
     }
 }
 
+/// Uses the app the way a person does and checks what comes out. Each test starts from a
+/// fresh in-memory store, so none depends on another.
 @MainActor
 final class FlowTests: XCTestCase {
     override func setUp() async throws {
@@ -26,6 +96,17 @@ final class FlowTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Open on its side, the iPhone Duo makes XCUITest measure the app turned: gestures on it move
+    /// nothing. On its window they do (2026-12-25, `scripts/duopose` of the house).
+    private static let isOpen = ProcessInfo.processInfo.environment["CENTAVO_ABIERTO"] != nil
+    private func surface(_ app: XCUIApplication) -> XCUIElement { Self.isOpen ? app.windows.firstMatch : app }
+
+    /// The switch itself, by name when a point of its row lands elsewhere.
+    private func press(_ toggle: XCUIElement) {
+        let knob = toggle.switches.firstMatch
+        if Self.isOpen, knob.exists { knob.tap() } else { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+    }
+
     private func launch(demo: Bool = false, budget: Bool = false,
                         extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
@@ -33,7 +114,10 @@ final class FlowTests: XCTestCase {
                          "-centavo-sin-animaciones"]
         arguments += [demo ? "-centavo-demo" : "-centavo-empty"]
         if budget { arguments += ["-monthlyBudget", "8000"] }
+        if ProcessInfo.processInfo.environment["CENTAVO_ANIMA"] != nil { arguments.removeAll { $0 == "-centavo-sin-animaciones" } }
         app.launchArguments = arguments + extra
+        // Another hour of the day, for what depends on it: `TEST_RUNNER_CENTAVO_ZONA=Asia/Tokyo`.
+        if let zone = ProcessInfo.processInfo.environment["CENTAVO_ZONA"] { app.launchEnvironment["TZ"] = zone }
         app.launch()
         XCTAssertTrue(app.buttons["Anotar gasto"].waitForExistence(timeout: 20),
                       "La pantalla principal no abrió")
@@ -57,6 +141,11 @@ final class FlowTests: XCTestCase {
     }
 
     private func snap(_ name: String) {
+        // The open iPhone Duo's screen is another one: its picture is taken from outside, meanwhile.
+        if Self.isOpen {
+            print("FOTO \(Int(Date().timeIntervalSince1970)) \(name)")
+            sleep(4)
+        }
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -67,7 +156,7 @@ final class FlowTests: XCTestCase {
     /// and the keyboard may still be settling, so it retries and checks.
     private func turnOn(_ toggle: XCUIElement, _ name: String) {
         for _ in 0..<4 where (toggle.value as? String) != "1" {
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            press(toggle)
             usleep(400_000)
         }
         XCTAssertEqual(toggle.value as? String, "1", "No se encendió «\(name)»")
@@ -133,26 +222,10 @@ final class FlowTests: XCTestCase {
         return element
     }
 
-    /// Scrolls a list row until the month bar is no longer sitting on it. `swipeUp()` starts
-    /// mid-screen and can change the carousel page, so this drags from the list itself.
-    ///
-    /// The demo's Taxi of today («No cuenta») is two lines of meta and pushed Cine
-    /// under the glass of «OCT 2026»; a swipe there hits the bar instead of the row. The
-    /// app is fine: SwipeToDelete still works on a row you can actually touch.
-    private func uncoverListRow(_ app: XCUIApplication, _ element: XCUIElement) {
-        let window = app.windows.firstMatch.frame
-        // What covers the bottom of the list: the tab bar, or the bottom toolbar (iOS 27 reports
-        // the toolbar as the whole screen: only one that starts in the lower half counts).
-        let bottom = [app.tabBars.firstMatch, app.toolbars.firstMatch]
-            .filter { $0.exists && $0.frame.minY > window.midY }.map(\.frame.minY).min()
-        for _ in 0..<8 {
-            guard element.exists else { return }
-            let limit = bottom ?? window.maxY
-            if element.frame.maxY <= limit { return }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70))
-            start.press(forDuration: 0.05,
-                        thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
-        }
+    /// A row can exist behind the bottom toolbar, even when XCTest calls it hittable.
+    private func tapRow(_ app: XCUIApplication, containing text: String, _ message: String) {
+        let element = require(row(app, containing: text), message)
+        revealOnHome(element, in: app).tap()
     }
 
     /// Whether a payment is in the list, without the long search `row` does when it is not:
@@ -236,6 +309,66 @@ final class FlowTests: XCTestCase {
         snap("flujo-cuando-calendario")
     }
 
+    /// Opens «Cine», of the 12th, in the demo month.
+    private func openCine(_ extra: [String] = []) -> XCUIApplication {
+        let app = launch(demo: true, budget: true, extra: extra)
+        let paid = require(row(app, containing: "Cine"), "No está el gasto")
+        revealOnHome(paid, in: app)
+        paid.tap()
+        require(app.buttons["hoja-guardar"], "No abrió «Editar gasto»")
+        return app
+    }
+
+    /// The day the expense had is always one tap away (owner, 2026-12-24, FE1).
+    func testElDiaDelGastoRegresaConUnToque() throws {
+        let app = openCine()
+        let own = app.buttons["fecha-propia"]
+        try XCTSkipUnless(own.waitForExistence(timeout: 5), "Antes del día 14, el 12 es hoy, ayer o no existe")
+        for _ in 0..<5 where !isClear(own, app) { scrollForm(app) }
+        XCTAssertTrue(own.isSelected, "El día del gasto no está marcado al abrir")
+        app.buttons["Hoy"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Hoy"].firstMatch.isSelected, "«Hoy» no quedó marcado")
+        XCTAssertTrue(own.exists, "Al tocar «Hoy» se perdió el día del gasto")
+        for _ in 0..<5 where !isClear(own, app) { scrollForm(app) }
+        own.tap()
+        XCTAssertTrue(own.isSelected, "El día del gasto no regresó")
+    }
+
+    /// One height for every one-line row, one edge for cards and tiles, one height for the bar
+    /// (owner, 2026-12-24: «tiene algunas líneas que son muy anchas, otras no tanto»).
+    func testLosRenglonesDeEditarGastoMidenLoMismo() {
+        let app = openCine()
+        let bar = app.buttons["hoja-guardar"].frame
+        let screen = app.windows.firstMatch.frame
+        XCTAssertLessThan(screen.maxY - bar.minY, 90, "La barra de abajo creció")
+        let title = require(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Cuándo'")).firstMatch, "No está «Cuándo»")
+        let summary = app.descendants(matching: .any)["resumen-guardar"].firstMatch
+        XCTAssertEqual(summary.frame.minX, title.frame.minX, accuracy: 1, "El resumen no empieza donde los títulos")
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'categoria-'")).allElementsBoundByIndex.map(\.frame)
+        let left = tiles.map(\.minX).min() ?? 0, right = tiles.map(\.maxX).max() ?? 0
+        for id in ["con-que", "no-cuenta", "se-repite", "mas-detalles", "borrar-gasto"] {
+            let one = app.descendants(matching: .any)[id].firstMatch
+            for _ in 0..<5 where !one.isHittable { scrollForm(app) }
+            // What is tapped may be the key inside the row; the row is its cell.
+            let cell = app.cells.containing(NSPredicate(format: "identifier == %@", id)).firstMatch
+            let row = cell.exists ? cell.frame : one.frame
+            XCTAssertEqual(row.height, 52, accuracy: 1, "«\(id)» no mide como los demás")
+            XCTAssertEqual(row.minX, left, accuracy: 1, "Las categorías no empiezan donde «\(id)»")
+            XCTAssertEqual(row.maxX, right, accuracy: 1, "Las categorías no terminan donde «\(id)»")
+        }
+    }
+
+    /// An expense left without its map says why (owner, 2026-12-24, LU1).
+    func testUnGastoSinLugarDicePorQue() {
+        let start = Date()
+        let app = openCine(["-centavo-sin-lugar", "-guardarUbicacion", "YES"])
+        // Asking for the location again and again kept the app busy for over a minute (2026-12-24).
+        XCTAssertLessThan(Date().timeIntervalSince(start), 60, "La app se atoró al abrir")
+        let why = app.staticTexts["sin-lugar"]
+        for _ in 0..<6 where !why.isHittable { scrollForm(app) }
+        XCTAssertTrue(why.label.contains("permiso"), "No dice por qué: \(why.label)")
+    }
+
     /// «Mi dinero» out of the app (owner, 2026-12-22): no tabs, the «+» still at the bottom
     /// and opening the sheet, and the last row never stuck under it.
     func testSinMiDineroNoHayPestanas() {
@@ -256,7 +389,7 @@ final class FlowTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
                                "-centavo-onboarding", "-centavo-bienvenida-pagina", "4", "-centavo-dibujos-quietos"]
         app.launch()
-        require(app.buttons["bienvenida-tutorial"], "No abrió «Listo»")
+        require(app.buttons["bienvenida-guia"], "No abrió «Listo»")
         let step = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Paso'")).firstMatch
         XCTAssertFalse(step.exists, "«Listo» dice: \(step.exists ? step.label : "")")
     }
@@ -315,7 +448,7 @@ final class FlowTests: XCTestCase {
         expectTotal(app, "$50.00")
         // The position takes a moment, and the sheet reads it as it opens.
         sleep(7)
-        row(app, containing: "Tienda").tap()
+        tapRow(app, containing: "Tienda", "No hay fila de Tienda")
         require(app.textFields["monto"], "No abrió el gasto")
         let place = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Dónde'")).firstMatch
         for _ in 0..<5 where !place.exists { scrollForm(app) }
@@ -430,9 +563,11 @@ final class FlowTests: XCTestCase {
         let grouped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "12,500"), object: amount)
         XCTAssertEqual(XCTWaiter().wait(for: [grouped], timeout: 5), .completed, "No puso la coma de los miles")
         // With the keypad up, the names of the first categories read whole over «Guardar».
-        let tile = require(app.buttons["categoria-Despensa"], "No hay categorías a la vista").frame
+        let pantry = require(app.buttons["categoria-Despensa"], "No hay categorías a la vista")
+        let frames = settled("las categorías sobre el teclado") { [pantry.frame, app.buttons["hoja-guardar"].frame] }
+        let tile = frames[0]
         // 24: what fades over «Guardar» took them on the 13 mini (2026-12-23).
-        XCTAssertLessThan(tile.minY + tile.height * 0.85, app.buttons["hoja-guardar"].frame.minY - 24,
+        XCTAssertLessThan(tile.minY + tile.height * 0.85, frames[1].minY - 24,
                           "El teclado corta los nombres de las categorías")
 
         let merchant = app.textFields["comercio"]
@@ -454,10 +589,9 @@ final class FlowTests: XCTestCase {
         let despensa = require(app.buttons["categoria-Despensa"], "No hay categorías con un toque")
         XCTAssertTrue(despensa.isSelected, "No tomó la categoría de la última vez")
         // The amount comes back whole under the title: it was cut in half on the Pro (2026-12-23).
-        let whole = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            amount.frame.minY >= app.navigationBars.firstMatch.frame.maxY - 8
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter().wait(for: [whole], timeout: 10), .completed, "El título tapa el monto")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "El teclado siguió tapando las categorías")
+        let whole = settled("el monto al elegir el comercio") { [amount.frame, app.navigationBars.firstMatch.frame] }
+        XCTAssertGreaterThanOrEqual(whole[0].minY, whole[1].maxY - 8, "El título tapa el monto")
         snap("flujo-captura-rapida")
 
         // Picking a suggested merchant closes the keyboard, so the categories are in view.
@@ -623,7 +757,7 @@ final class FlowTests: XCTestCase {
 
     func testEditarUnGastoCambiaLaListaYElTotal() {
         let app = launch(demo: true)
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         let amount = require(app.textFields["monto"], "No abrió la hoja de edición")
         amount.tap()
         amount.clearAndType("999")
@@ -633,11 +767,11 @@ final class FlowTests: XCTestCase {
         snap("flujo-editar")
     }
 
-    /// Owner's request (2026-11-11): correct a payment's name once and find what Al día remembers
+    /// Owner's request (2026-11-11): correct a payment's name once and find what Spendiem remembers
     /// about it in «Pagos y categorías › Lo que recuerdo», where it can be forgotten.
     func testCorregirUnGastoLoDejaEnLoQueRecuerdo() {
         let app = launch(demo: true)
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         let merchant = require(app.textFields["comercio"], "No abrió la hoja de edición")
         merchant.tap()
         merchant.clearAndType("Cine del centro\n")
@@ -675,7 +809,7 @@ final class FlowTests: XCTestCase {
     /// the switch is turned on.
     func testCorregirUnGastoOfreceCambiarLosOtrosDelMismoComercio() {
         let app = launch(demo: true)
-        require(row(app, containing: "Abarrotes"), "No hay fila de Abarrotes").tap()
+        tapRow(app, containing: "Abarrotes", "No hay fila de Abarrotes")
         let merchant = require(app.textFields["comercio"], "No abrió la hoja de edición")
         XCTAssertFalse(app.switches["cambiar-los-otros"].exists, "Ofrece cambiar los otros sin haber cambiado nada")
         merchant.tap()
@@ -691,6 +825,52 @@ final class FlowTests: XCTestCase {
         require(renamed.firstMatch, "El nombre nuevo no aparece en la lista")
         for _ in 0..<4 where renamed.count < 2 { scrollForm(app) }
         XCTAssertGreaterThanOrEqual(renamed.count, 2, "Los otros gastos de Abarrotes no tomaron el nombre")
+    }
+
+    /// «Ver cuenta» opens and closes, and what is under it ends where it was (CU2, 2026-12-24).
+    func testVerCuentaAbreYCierraEnSuLugar() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-demo", "-monthlyBudget", "8000"]
+        app.launch()
+        let button = require(app.buttons["ver-cuenta"], "No está «ver cuenta»", timeout: 20)
+        sleep(3)
+        let under = require(app.buttons["parte-Ropa"], "No está «En qué se va»")
+        let place = under.frame.minY
+        let spot = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY))
+        spot.tap(); sleep(2)
+        XCTAssertEqual(button.label, "Ocultar cuenta", "No abrió")
+        XCTAssertFalse(under.exists && under.frame.minY < place + 100, "Lo de abajo no dejó lugar para la cuenta")
+        spot.tap(); sleep(2)
+        XCTAssertEqual(under.frame.minY, place, accuracy: 1, "Al cerrar, lo de abajo no regresó a su lugar")
+    }
+
+    /// A long category and card take one line, as the short ones do; with the largest type, a line
+    /// per fact and nothing cut (Torre de control, 2026-12-24, IN1).
+    func testUnGastoConCategoriaYTarjetaLargasMideLoMismo() {
+        for (name, extra) in [("normal", []), ("enorme", ["-UIPreferredContentSizeCategoryName",
+                                                           "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            let app = launch(demo: true, budget: true, extra: extra)
+            var heights: [String: CGFloat] = [:]
+            // «No cuenta · Transporte · Banco morado», «Elegir categoría · Banco azul», «Salidas · Banco morado».
+            for merchant in ["Taxi", "Cine", "Videojuegos"] {
+                let one = require(row(app, containing: merchant), "No está \(merchant) (\(name))")
+                revealOnHome(one, in: app)
+                heights[merchant] = one.frame.height
+                let window = app.windows.firstMatch.frame
+                XCTAssertGreaterThanOrEqual(one.frame.minX, window.minX - 0.5, "\(merchant) se sale (\(name))")
+                XCTAssertLessThanOrEqual(one.frame.maxX, window.maxX + 0.5, "\(merchant) se sale (\(name))")
+                snap("lista-\(name)-\(merchant)")
+            }
+            let long = heights["Taxi"] ?? 0, short = heights["Cine"] ?? 0
+            if extra.isEmpty {
+                XCTAssertEqual(long, short, accuracy: 1, "El texto largo se partió")
+                XCTAssertEqual(heights["Videojuegos"] ?? 0, short, accuracy: 1, "El texto largo se partió")
+            } else {
+                XCTAssertGreaterThan(long, short + 20, "Con letra muy grande el texto largo no baja de línea: se corta")
+            }
+            app.terminate()
+        }
     }
 
     /// «Lo que recuerdo» with the largest text: each rule stacks and nothing leaves the screen.
@@ -715,7 +895,7 @@ final class FlowTests: XCTestCase {
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThanOrEqual(rule.frame.minX, window.minX - 0.5, "La regla se sale de la pantalla")
         XCTAssertLessThanOrEqual(rule.frame.maxX, window.maxX + 0.5, "La regla se sale de la pantalla")
-        XCTAssertGreaterThanOrEqual(rule.frame.height, 44, "La regla es muy chica para tocarla")
+        XCTAssertTrue(meetsTapMinimum(rule.frame.height), "La regla es muy chica para tocarla")
         snap("flujo-lo-que-recuerdo-letra-de-accesibilidad")
     }
 
@@ -724,7 +904,7 @@ final class FlowTests: XCTestCase {
     func testLoQueRecuerdoSeparaLosQueTienenNombreYBusca() {
         let app = launch(demo: true, extra: ["-centavo-recuerdos"])
         // Only a category chosen for Cine: remembered without a name.
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         require(app.textFields["comercio"], "No abrió la hoja de edición")
         let pantry = app.buttons["categoria-Despensa"]
         for _ in 0..<4 where !isClear(pantry, app) { scrollForm(app) }
@@ -768,7 +948,7 @@ final class FlowTests: XCTestCase {
 
     func testBorrarPideConfirmacionYLuegoQuitaElGasto() {
         let app = launch(demo: true)
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         deleteButton(app).tap()
 
         let confirm = require(app.buttons["Borrar"], "No pidió confirmación")
@@ -780,7 +960,7 @@ final class FlowTests: XCTestCase {
 
     func testDeshacerRegresaElGastoBorrado() {
         let app = launch(demo: true)
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         deleteButton(app).tap()
         require(app.buttons["Borrar"], "No pidió confirmación").tap()
         let undo = require(app.buttons["deshacer-borrado"], "No ofreció deshacer", timeout: 4)
@@ -811,7 +991,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testTocarUnDiaPorVenirAbreSusCobrosYNoFiltraLaLista() {
-        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"])
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-por-venir"])
         app.buttons["Calendario"].tap()
         require(day(app, 28), "No se puede tocar el día 28").tap()
         require(app.buttons["cobro-Lecturas"].firstMatch, "No abrió los cobros del día 28")
@@ -839,8 +1019,8 @@ final class FlowTests: XCTestCase {
         name.typeText("Dibujo")
         let save = app.buttons["Guardar"].firstMatch
         // Con el teclado todavía subiendo, el toque caía en la barra espaciadora.
-        var last = CGRect.null
-        for _ in 0..<20 where save.frame != last { last = save.frame; usleep(300_000) }
+        require(save, "No apareció «Guardar»")
+        settled("«Guardar» al escribir el cobro") { save.frame }
         snap("cobros-nueva")
         save.tap()
         let row = require(app.buttons["cobro-Dibujo"].firstMatch, "No aparece entre los cobros que vienen")
@@ -859,26 +1039,25 @@ final class FlowTests: XCTestCase {
         for (size, name) in [(nil, "normal"), ("UICTContentSizeCategoryAccessibilityXXXL", "grande")] as [(String?, String)] {
             let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"]
                              + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
-            func reach(_ element: XCUIElement, _ message: String) -> XCUIElement {
-                for _ in 0..<12 where !element.isHittable { app.swipeUp(velocity: .slow) }
-                return require(element, message)
-            }
-            reach(app.buttons["Calendario"], "No está el calendario (\(name))").tap()
+            revealOnHome(app.buttons["Calendario"], in: app).tap()
             sleep(1)
             snap("cobros-\(name)-calendario")
-            reach(day(app, 12), "No está el día 12 (\(name))").tap()
+            revealOnHome(day(app, 12), in: app).tap()
             sleep(1)
             snap("cobros-\(name)-dia-12")
-            _ = reach(app.buttons["ver-cobros"], "No está «Ver todos» (\(name))")
+            revealOnHome(app.buttons["ver-cobros"], in: app)
             snap("cobros-\(name)-seccion")
-            reach(app.buttons["juntar-pagos"], "No ofrece juntar (\(name))").tap()
+            revealOnHome(app.buttons["juntar-pagos"], in: app).tap()
             require(app.buttons["juntar"], "No abrió «Juntar pagos» (\(name))")
             snap("cobros-\(name)-juntar")
-            app.buttons["Cancelar"].firstMatch.tap()
-            reach(app.buttons["ver-cobros"], "No está «Ver todos» (\(name))").tap()
-            require(app.staticTexts["Trazo Pro"].firstMatch, "No abrió la lista (\(name))")
+            app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancelar", "Cerrar", "Cancel", "Close"])).firstMatch.tap()
+            revealOnHome(app.buttons["ver-cobros"], in: app).tap()
+            // La hoja, no un cobro: cuál sale arriba depende del día.
+            require(app.buttons["agregar-cobro"].firstMatch, "No abrió la lista (\(name))")
             snap("cobros-\(name)-todas")
-            reach(app.staticTexts["Ondas"].firstMatch, "No está «Ondas» (\(name))").tap()
+            let ondas = app.staticTexts["Ondas"].firstMatch
+            for _ in 0..<12 where !isClear(ondas, app) { surface(app).swipeUp(velocity: .slow) }
+            require(ondas, "No está «Ondas» (\(name))").tap()
             require(app.buttons["editar-suscripcion"], "No abrió el detalle (\(name))")
             snap("cobros-\(name)-detalle")
             app.terminate()
@@ -890,14 +1069,12 @@ final class FlowTests: XCTestCase {
         for (size, name) in [("UICTContentSizeCategoryAccessibilityXXXL", "grande"), (nil, "normal")] as [(String?, String)] {
             let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-extremos"]
                              + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
-            for _ in 0..<12 where !isClear(app.buttons["Calendario"], app) { app.swipeUp(velocity: .slow) }
-            require(app.buttons["Calendario"], "No está el calendario (\(name))").tap()
+            revealOnHome(app.buttons["Calendario"], in: app).tap()
             let question = app.buttons["doble-Bodega"]
-            for _ in 0..<12 where !isClear(question, app) { app.swipeUp(velocity: .slow) }
-            require(question, "No pregunta por el doble (\(name))")
+            revealOnHome(question, in: app)
             snap("doble-\(name)-aviso")
             question.tap()
-            require(app.staticTexts["Anotado dos veces"], "No abrió la pregunta (\(name))")
+            require(app.staticTexts["¿Se anotó dos veces?"], "No abrió la pregunta (\(name))")
             snap("doble-\(name)-hoja")
             // Con la letra más grande las respuestas van después de los dos pagos.
             let same = app.buttons["es-el-mismo"]
@@ -914,21 +1091,21 @@ final class FlowTests: XCTestCase {
     /// Si la cifra baja por una suscripción, la pantalla lo dice por su nombre (2026-12-24).
     func testLaPantallaDiceQueBajoLaCifra() {
         for (size, name) in [(nil, "normal"), ("UICTContentSizeCategoryAccessibilityXXXL", "grande")] as [(String?, String)] {
-            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"]
+            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-por-venir"]
                              + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
-            for _ in 0..<12 where !app.buttons["ver-cuenta"].isHittable { app.swipeUp(velocity: .slow) }
-            require(app.buttons["ver-cuenta"], "No ofrece ver la cuenta (\(name))").tap()
+            revealOnHome(app.buttons["ver-cuenta"], in: app).tap()
             sleep(1)
             let sum = require(app.descendants(matching: .any)["la-cuenta"].firstMatch, "No abrió la cuenta (\(name))")
             XCTAssertTrue(sum.label.contains("Cobros"), "La cuenta no las nombra: \(sum.label)")
             snap("cuenta-\(name)")
-            for _ in 0..<3 { app.swipeUp(velocity: .slow) }
+            for _ in 0..<3 { surface(app).swipeUp(velocity: .slow) }
             snap("cuenta-\(name)-abajo")
-            for _ in 0..<12 where !app.buttons["Calendario"].isHittable { app.swipeDown(velocity: .slow) }
-            require(app.buttons["Calendario"], "No está el calendario (\(name))").tap()
+            revealOnHome(app.buttons["Calendario"], in: app, towardTop: true).tap()
             sleep(1)
-            for _ in 0..<12 where !app.buttons["ver-cobros"].isHittable { app.swipeUp(velocity: .slow) }
-            require(app.staticTexts["ya-apartado"], "La sección no dice lo apartado (\(name))")
+            revealOnHome(app.buttons["ver-cobros"], in: app)
+            let note = require(app.staticTexts["ya-apartado"], "La sección no dice lo apartado (\(name))")
+            // Lecturas (119) + Luz (640). Trazo Pro is in dollars.
+            XCTAssertEqual(note.label.filter(\.isNumber), "759", "Importe apartado incorrecto: \(note.label)")
             snap("cuenta-\(name)-apartado")
             app.terminate()
         }
@@ -938,46 +1115,36 @@ final class FlowTests: XCTestCase {
     func testAbrirUnDiaQueCabeNoMueveLaPantalla() {
         let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"])
         require(app.buttons["Calendario"], "No está el calendario").tap()
-        sleep(1)
-        let before = app.staticTexts["hoy-puedes-gastar"].frame.minY
-        require(day(app, 12), "No está el día 12").tap()
-        require(app.buttons["cobro-Nube Clara"].firstMatch, "No abrió el día 12")
-        sleep(1)
-        print("MEDIDA dia 12: la cifra estaba en \(before) y quedó en \(app.staticTexts["hoy-puedes-gastar"].frame.minY)")
-        XCTAssertEqual(app.staticTexts["hoy-puedes-gastar"].frame.minY, before, accuracy: 1, "La pantalla se movió sin necesidad")
+        let figure = app.staticTexts["hoy-puedes-gastar"]
+        let target = require(day(app, 12), "No está el día 12")
+        let before = settled("el calendario") { [figure.frame, target.frame] }
+        target.tap()
+        let charge = require(app.buttons["cobro-Nube Clara"].firstMatch, "No abrió el día 12")
+        let after = settled("el detalle del día 12") { [figure.frame, charge.frame] }
+        XCTAssertEqual(after[0].minY, before[0].minY, accuracy: 1, "La pantalla se movió sin necesidad")
         snap("cobros-dia-12-sin-mover")
     }
 
     /// The last week's day opens whole, over the bottom bar, also with four charges and long amounts.
     func testElUltimoDiaDelMesSeAbreALaVista() {
         for (size, name) in [(nil, "normal"), ("UICTContentSizeCategoryAccessibilityXXXL", "grande")] as [(String?, String)] {
-            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-extremos"]
+            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-por-venir", "-centavo-cobros-extremos"]
                              + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
-            for _ in 0..<12 where !app.buttons["Calendario"].isHittable { app.swipeUp(velocity: .slow) }
-            require(app.buttons["Calendario"], "No está el calendario (\(name))").tap()
-            sleep(1)
-            for _ in 0..<12 where !day(app, 28).isHittable { app.swipeUp(velocity: .slow) }
-            // With large type the cell can be half under the bar: a little more, and it is clear of it.
-            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            for _ in 0..<6 where day(app, 28).frame.maxY > app.buttons["Anotar gasto"].frame.minY {
-                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -80)), withVelocity: .slow,
-                             thenHoldForDuration: 0.2)
-            }
-            require(day(app, 28), "No está el día 28 (\(name))").tap()
-            sleep(1)
-            snap("extremos-\(name)-dia-28")
+            revealOnHome(app.buttons["Calendario"], in: app).tap()
+            let target = revealOnHome(day(app, 28), in: app)
+            target.tap()
             if size == nil {
-                let last = app.buttons["cobro-Lecturas"].firstMatch.frame, add = app.buttons["Anotar gasto"].frame
-                // The closed Duo has its buttons at the side: there the screen's own edge is the limit.
-                let limit = add.minX < last.maxX ? add.minY : app.frame.maxY
-                print("MEDIDA dia 28: termina en \(last.maxY), el límite es \(limit)")
-                XCTAssertLessThanOrEqual(last.maxY, limit, "El detalle del día 28 quedó tapado")
+                let last = require(app.buttons["cobro-Lecturas"].firstMatch, "Falta el último cobro del día 28")
+                // It has to open in sight on its own, without a drag from the test.
+                let layout = settled("el detalle del día 28") { homeLayout(of: last, in: app) }
+                XCTAssertTrue(layout.fits, "El detalle del día 28 quedó tapado: \(layout)")
+            } else {
+                settled("la posición del día 28 con letra grande") { target.frame }
             }
-            for _ in 0..<12 where !app.buttons["ver-cobros"].isHittable { app.swipeUp(velocity: .slow) }
+            snap("extremos-\(name)-dia-28")
+            let all = revealOnHome(app.buttons["ver-cobros"], in: app)
             snap("extremos-\(name)-seccion")
-            // Under the glass bar it is still «hittable», and the tap landed on the bar.
-            bringClear(app.buttons["ver-cobros"], app)
-            require(app.buttons["ver-cobros"], "No está «Ver todos» (\(name))").tap()
+            all.tap()
             require(app.buttons["hoja-listo"], "No abrió la lista (\(name))")
             snap("extremos-\(name)-todas")
             // «Hoy», behind the list, names them too: the one that can be touched is the list's.
@@ -985,7 +1152,7 @@ final class FlowTests: XCTestCase {
             func inList(_ label: String) -> XCUIElement? {
                 let names = app.staticTexts.matching(NSPredicate(format: "label == %@", label))
                 func touchable() -> XCUIElement? { names.allElementsBoundByIndex.first { $0.isHittable } }
-                for _ in 0..<8 where touchable() == nil { app.swipeUp(velocity: .slow) }
+                for _ in 0..<8 where touchable() == nil { surface(app).swipeUp(velocity: .slow) }
                 guard let found = touchable() else { return nil }
                 bringClear(found, app)
                 // Found again: it goes by its place among them, and moving the list may change it.
@@ -1020,9 +1187,8 @@ final class FlowTests: XCTestCase {
         snap("extremos-mes-pasado")
         past.terminate()
         let empty = launch(demo: true, budget: true)
-        for _ in 0..<6 where !empty.buttons["Calendario"].isHittable { empty.swipeUp(velocity: .slow) }
-        empty.buttons["Calendario"].tap()
-        for _ in 0..<6 where !empty.buttons["agregar-cobro"].isHittable { empty.swipeUp(velocity: .slow) }
+        revealOnHome(empty.buttons["Calendario"], in: empty).tap()
+        revealOnHome(empty.buttons["agregar-cobro"], in: empty)
         snap("extremos-sin-suscripciones")
         empty.buttons["agregar-cobro"].tap()
         require(empty.textFields["fijo-monto"], "No abrió la hoja").typeText("1299")
@@ -1039,20 +1205,20 @@ final class FlowTests: XCTestCase {
         require(app.buttons["Calendar"], "No está el calendario en inglés", timeout: 20).tap()
         sleep(1)
         snap("cobros-en-calendario")
-        for _ in 0..<6 where !app.buttons["ver-cobros"].isHittable { app.swipeUp(velocity: .slow) }
+        revealOnHome(app.buttons["ver-cobros"], in: app)
         snap("cobros-en-seccion")
-        require(app.buttons["revisar-Internet"], "No pregunta por el cobro").tap()
+        revealOnHome(app.buttons["revisar-Internet"], in: app).tap()
         sleep(1)
         snap("cobros-en-revisar")
         app.buttons["Cancel"].firstMatch.tap()
-        require(app.buttons["juntar-pagos"], "No ofrece juntar").tap()
+        revealOnHome(app.buttons["juntar-pagos"], in: app).tap()
         require(app.buttons["juntar"], "No abrió la hoja")
         snap("cobros-en-juntar")
         app.buttons["Cancel"].firstMatch.tap()
-        require(app.buttons["ver-cobros"], "No está «See all»").tap()
-        require(app.staticTexts["Trazo Pro"].firstMatch, "No abrió la lista")
+        revealOnHome(app.buttons["ver-cobros"], in: app).tap()
+        require(app.buttons["agregar-cobro"].firstMatch, "No abrió la lista")
         snap("cobros-en-todas")
-        for _ in 0..<6 where !app.staticTexts["Ondas"].firstMatch.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !app.staticTexts["Ondas"].firstMatch.isHittable { surface(app).swipeUp(velocity: .slow) }
         require(app.staticTexts["Ondas"].firstMatch, "No está «Ondas»").tap()
         require(app.buttons["editar-suscripcion"], "No abrió el detalle")
         snap("cobros-en-detalle")
@@ -1080,15 +1246,31 @@ final class FlowTests: XCTestCase {
                         withVelocity: 60, thenHoldForDuration: 0.3)
             sleep(1)
         }
+        // GitHub's machines take longer than a second to settle the page (failed there, 2026-12-25).
+        func isChosen(_ tab: XCUIElement) -> Bool {
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+            return XCTWaiter().wait(for: [chosen], timeout: 10) == .completed
+        }
         let onFigure = figure.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 120, dy: 0))
         drag(from: onFigure, by: -20)
         XCTAssertTrue(budget.isSelected, "Unos puntos cambiaron de página")
         drag(from: onFigure, by: -70)
-        XCTAssertTrue(calendar.isSelected, "Arrastrar 70 pt despacio no llevó al calendario")
+        XCTAssertTrue(isChosen(calendar), "Arrastrar 70 pt despacio no llevó al calendario")
         let day = require(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Día 12")).firstMatch,
                           "No se ve el calendario")
-        drag(from: day.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), by: 70)
-        XCTAssertTrue(budget.isSelected, "Arrastrar 70 pt despacio sobre el calendario no regresó")
+        // Day 12 moves across the week. In the last column the requested drag can end outside the window.
+        let window = app.windows.firstMatch.frame
+        let distance: CGFloat = 70
+        var start = day
+        for number in (6...11).reversed() {
+            if window.contains(CGPoint(x: start.frame.midX + distance, y: start.frame.midY)) { break }
+            start = require(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Día \(number)")).firstMatch,
+                            "No hay día para arrastrar")
+        }
+        XCTAssertTrue(window.contains(CGPoint(x: start.frame.midX + distance, y: start.frame.midY)),
+                      "El arrastre debe caber completo en la pantalla")
+        drag(from: start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), by: distance)
+        XCTAssertTrue(isChosen(budget), "Arrastrar 70 pt despacio sobre el calendario no regresó")
     }
 
     /// Al pasar al calendario, este se ve completo, con su último día arriba de las pestañas, y la
@@ -1097,16 +1279,16 @@ final class FlowTests: XCTestCase {
         for style in ["bar", "mosaic"] {
             let app = launch(demo: true, budget: true, extra: ["-whereItGoesStyle", style])
             let title = require(app.staticTexts["hoy-puedes-gastar"], "No está la cifra (\(style))")
-            let titleY = title.frame.minY
             let dot = require(app.buttons["Calendario"], "No está la pestaña del calendario (\(style))")
+            let titleY = settled("la cifra del boleto") { title.frame }.minY
             dot.tap()
             require(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Día 12'")).firstMatch,
                     "No abrió el calendario (\(style))")
             let days = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Día '"))
             let last = days.element(boundBy: days.count - 1)
-            XCTAssertLessThanOrEqual(last.frame.maxY, dot.frame.minY + 1,
-                                     "El calendario quedó cortado (\(style))")
-            XCTAssertEqual(title.frame.minY, titleY, accuracy: 1, "La cifra se movió (\(style))")
+            let frames = settled("el calendario y la cifra") { [last.frame, dot.frame, title.frame] }
+            XCTAssertLessThanOrEqual(frames[0].maxY, frames[1].minY + 1, "El calendario quedó cortado (\(style))")
+            XCTAssertEqual(frames[2].minY, titleY, accuracy: 1, "La cifra se movió (\(style))")
             app.terminate()
         }
     }
@@ -1145,7 +1327,7 @@ final class FlowTests: XCTestCase {
         let lines = parts.allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.minY < $1.frame.minY }
         XCTAssertGreaterThanOrEqual(lines.count, 2, "Hacen falta dos filas")
         guard let first = lines.first, let last = lines.last else { return }
-        XCTAssertLessThan(first.frame.height, 44, "La fila ya no se dibuja de 29")
+        XCTAssertFalse(meetsTapMinimum(first.frame.height), "La fila ya no se dibuja de 29")
 
         // 6 pt over the first line: outside what it draws, inside its 44.
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6)).tap()
@@ -1173,7 +1355,7 @@ final class FlowTests: XCTestCase {
     func testDeslizarUnGastoPideBorrarlo() {
         let app = launch(demo: true)
         let cinepolis = require(row(app, containing: "Cine"), "No hay fila de Cine")
-        uncoverListRow(app, cinepolis)
+        revealOnHome(cinepolis, in: app)
         cinepolis.swipeLeft(velocity: .fast)
         let confirm = require(app.buttons["Borrar"], "Deslizar no pidió confirmación")
         confirm.tap()
@@ -1183,7 +1365,7 @@ final class FlowTests: XCTestCase {
     func testDeslizarPocoMuestraBorrarYTocarLoCierra() {
         let app = launch(demo: true)
         let cinepolis = require(row(app, containing: "Cine"), "No hay fila de Cine")
-        uncoverListRow(app, cinepolis)
+        revealOnHome(cinepolis, in: app)
         let start = cinepolis.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: cinepolis.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)),
                     withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -1200,7 +1382,7 @@ final class FlowTests: XCTestCase {
         require(app.buttons["Categorías"], "No está en «···»").tap()
         // A tile per category (2026-10-29); its menu hides it.
         let cafe = app.buttons["mostrar-Café"]
-        for _ in 0..<4 where !cafe.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !cafe.isHittable { surface(app).swipeUp() }
         require(cafe, "No se pueden ocultar las categorías de siempre").tap()
         require(app.buttons["Ocultar al anotar"], "El menú no ofrece ocultarla").tap()
         snap("flujo-ocultar-categoria")
@@ -1213,7 +1395,7 @@ final class FlowTests: XCTestCase {
 
     func testCancelarLaConfirmacionNoBorra() {
         let app = launch(demo: true)
-        require(row(app, containing: "Cine"), "No hay fila de Cine").tap()
+        tapRow(app, containing: "Cine", "No hay fila de Cine")
         deleteButton(app).tap()
         require(app.buttons["Borrar"], "No pidió confirmación")
         app.buttons["Conservar"].tap()
@@ -1245,9 +1427,9 @@ final class FlowTests: XCTestCase {
         require(app.textFields["presupuesto-monto"], "No abrió la hoja del presupuesto")
         // With the keyboard up it sits under «Guardar» and still reads as hittable: scroll once,
         // like a person would, which puts the keyboard away (`scrollDismissesKeyboard`).
-        app.swipeUp()
+        surface(app).swipeUp()
         for _ in 0..<3 where !remove.isHittable {
-            app.swipeUp()
+            surface(app).swipeUp()
         }
         XCTAssertEqual(app.keyboards.count, 0, "Al deslizar no se escondió el teclado")
         require(remove, "No ofrece quitar el presupuesto").tap()
@@ -1356,21 +1538,50 @@ final class FlowTests: XCTestCase {
         let next = require(app.buttons["bienvenida-siguiente"], "No apareció la bienvenida", timeout: 20)
         snap("bienvenida-1")
         next.tap()
-        require(app.buttons["bienvenida-moneda"], "No deja cambiar la moneda")
-        // The amounts to tap are in sight with the keypad up, not under it (2026-12-23).
-        require(app.keyboards.firstMatch, "El teclado no salió solo")
-        let quick = require(app.buttons["$12,000"], "No ofrece cantidades")
-        let inSight = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            quick.frame.maxY <= next.frame.minY
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [inSight], timeout: 20), .completed, "El teclado tapa las cantidades")
-        // The keyboard is already up (O5): the amount is typed right away.
+        let currency = require(app.buttons["bienvenida-moneda"], "No deja cambiar la moneda")
+        let keyboard = require(app.keyboards.firstMatch, "El teclado no salió solo")
         let budget = require(app.textFields["bienvenida-presupuesto"], "No pide presupuesto")
+        let amounts = ["$5,000", "$8,000", "$12,000", "$20,000"].map { app.buttons[$0] }
+        struct BudgetLayout: Equatable {
+            let currency, field, next: CGRect
+            let choices: [CGRect?]
+            var hasChoices: Bool { choices.contains { $0 != nil } }
+        }
+        func layout() -> BudgetLayout {
+            settled("el presupuesto, las cantidades y el botón") {
+                BudgetLayout(currency: currency.frame, field: budget.frame, next: next.frame,
+                             choices: amounts.map { $0.exists ? $0.frame : nil })
+            }
+        }
+        func checkAmounts(_ page: BudgetLayout) {
+            XCTAssertFalse(page.field.isEmpty || page.next.isEmpty, "Falta el campo o el botón")
+            for (amount, choice) in zip(amounts, page.choices) {
+                guard let choice else { return XCTFail("Falta una de las cantidades: \(amount)") }
+                XCTAssertTrue(meetsTapMinimum(choice.height))
+                XCTAssertGreaterThanOrEqual(choice.minY, page.field.maxY)
+                XCTAssertLessThanOrEqual(choice.maxY, page.next.minY)
+                XCTAssertTrue(amount.isHittable)
+            }
+        }
+        // The closed Duo can have room for the field alone. With the keypad down
+        // all four must be reachable even there.
+        var page = layout()
+        XCTAssertTrue(meetsTapMinimum(page.currency.height))
+        XCTAssertLessThanOrEqual(page.currency.maxY, page.field.minY, "La moneda se encima al campo")
+        if !page.hasChoices {
+            let start = next.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: -48))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+            require(amounts[0], "No volvieron las cantidades al bajar el teclado")
+            page = layout()
+        }
+        checkAmounts(page)
         budget.tap(); budget.typeAmount("9000")
-        require(app.staticTexts["bienvenida-por-dia"], "No dice cuánto puedes gastar al día")
+        require(app.staticTexts["bienvenida-por-dia"], "No dice cuánto puedes gastar cada día")
+        page = layout()
         snap("bienvenida-2")
         // Whole or gone: on an iPhone SE they showed cut in half behind the button (2026-12-23).
-        XCTAssertTrue(!quick.exists || quick.frame.maxY <= next.frame.minY, "El botón corta las cantidades")
+        if page.hasChoices { checkAmounts(page) }
         // «Continuar» rides above the number pad: nothing covers it.
         XCTAssertTrue(next.isHittable, "El teclado tapa «Continuar»")
         next.tap()
@@ -1402,6 +1613,24 @@ final class FlowTests: XCTestCase {
         snap("bienvenida-listo")
     }
 
+    func testQuitarUnCobroDeLaBienvenidaPermiteConservarlo() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+                               "-centavo-onboarding", "-centavo-bienvenida-pagina", "2",
+                               "-centavo-bienvenida-ejemplo", "-centavo-sin-animaciones"]
+        app.launch()
+        let rent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quitar Renta'")).firstMatch
+        require(rent, "Falta la renta", timeout: 20)
+        let next = app.buttons["bienvenida-siguiente"]
+        for _ in 0..<4 where !rent.isHittable || rent.frame.maxY > next.frame.minY { app.swipeUp() }
+        rent.tap()
+        require(app.buttons["Conservar"], "No se puede conservar el cobro").tap()
+        require(rent, "Quitó la renta al conservarla").tap()
+        require(app.buttons["pregunta-si"], "Falta confirmar el cobro").tap()
+        XCTAssertTrue(rent.waitForNonExistence(timeout: 5))
+        require(app.buttons["Renta"], "No volvió a ofrecer la renta")
+    }
+
     /// «Ahora no» (was «Omitir») also passes by «Listo», so nobody lands on «Hoy» without knowing what it says.
     func testOmitirPasaPorListo() {
         let app = XCUIApplication()
@@ -1409,7 +1638,7 @@ final class FlowTests: XCTestCase {
                                "-centavo-empty", "-centavo-onboarding"]
         app.launch()
         require(app.buttons["bienvenida-omitir"], "No está «Ahora no»", timeout: 20).tap()
-        require(app.buttons["bienvenida-tutorial"], "«Ahora no» no pasó por el final")
+        require(app.buttons["bienvenida-guia"], "«Ahora no» no pasó por el final")
         require(app.buttons["bienvenida-siguiente"], "No ofrece «Ver mi día»").tap()
         require(app.buttons["Anotar gasto"], "No quedó «Hoy»")
     }
@@ -1480,8 +1709,7 @@ final class FlowTests: XCTestCase {
         snap("repite-solo")
         app.buttons["hoja-guardar"].tap()
         require(row(app, containing: "Se repite"), "La lista no dice que se repite")
-        app.buttons["Más"].tap()
-        require(app.buttons["Cobros"], "No está «Cobros» en «···»").tap()
+        openCharges(app)
         XCTAssertEqual(require(app.staticTexts["como-Renta"].firstMatch, "No está en «Cobros»").label, "Se anota solo")
         snap("repite-solo-en-cobros")
     }
@@ -1519,7 +1747,7 @@ final class FlowTests: XCTestCase {
         require(app.descendants(matching: .any)["proximos-cobros-payment"].firstMatch, "No enseña los próximos cobros")
         snap("repite-pago")
         app.buttons["hoja-guardar"].tap()
-        require(row(app, containing: "Ondas"), "No se guardó el gasto").tap()
+        tapRow(app, containing: "Ondas", "No se guardó el gasto")
         let toggle = app.switches["se-repite"]
         for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
         XCTAssertEqual(require(toggle, "No abrió el gasto").value as? String, "1", "El gasto no recuerda que se repite")
@@ -1532,19 +1760,22 @@ final class FlowTests: XCTestCase {
     /// Owner's request: «todos los lunes me cobran 500»: set up once in «··· › Cobros».
     func testDesdeCobrosUnoQueEsperaPasaAAnotarseSolo() {
         let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"])
-        app.buttons["Más"].tap()
-        require(app.buttons["Cobros"], "No está «Cobros» en «···»").tap()
+        openCharges(app)
         snap("cobros-arriba")
         let bar = require(app.navigationBars.containing(.button, identifier: "hoja-listo").firstMatch, "No está la barra de «Cobros»")
-        let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Lo que pagas siempre'")).firstMatch
-        let gap = require(head, "No está el inicio de «Cobros»").frame.minY - bar.frame.maxY
-        XCTAssertTrue((0..<24).contains(gap), "Entre la barra y «Cobros» hay \(gap) puntos")
+        let head = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Este mes'")).firstMatch
+        require(head, "No está el inicio de «Cobros»")
+        let frames = settled("la barra y el inicio de «Cobros»") { [head.frame, bar.frame] }
+        let gap = frames[0].minY - frames[1].maxY
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Lo que pagas siempre'")).firstMatch.exists,
+                       "Con cobros, la explicación ya no hace falta")
+        XCTAssertTrue((0..<32).contains(gap), "Entre la barra y «Cobros» hay \(gap) puntos")
         let row = app.buttons["renglon-Ondas"].firstMatch
-        for _ in 0..<8 where !row.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !row.isHittable { surface(app).swipeUp(velocity: .slow) }
         require(row, "No está «Ondas»").tap()
         require(app.buttons["editar-suscripcion"], "No abrió el cobro")
         snap("cobro-detalle-espera")
-        app.swipeUp()
+        surface(app).swipeUp()
         XCTAssertTrue(app.buttons["editar-suscripcion"].isHittable, "Al bajar se fue la barra del detalle")
         snap("cobro-detalle-abajo")
         app.buttons["editar-suscripcion"].tap()
@@ -1553,7 +1784,7 @@ final class FlowTests: XCTestCase {
         snap("cobro-editar-solo")
         app.buttons["hoja-guardar"].tap()
         XCTAssertTrue(app.buttons["editar-suscripcion"].waitForNonExistence(timeout: 8), "El detalle de lo que ya no espera se quedó abierto")
-        for _ in 0..<8 where !app.staticTexts["como-Ondas"].firstMatch.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !app.staticTexts["como-Ondas"].firstMatch.isHittable { surface(app).swipeUp(velocity: .slow) }
         XCTAssertEqual(require(app.staticTexts["como-Ondas"].firstMatch, "Se perdió el cobro").label, "Se anota solo")
         XCTAssertEqual(app.staticTexts.matching(identifier: "como-Ondas").count, 1, "Quedó dos veces")
         snap("cobros-ya-solo")
@@ -1594,10 +1825,361 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    /// El permiso del sistema, si sale: la primera vez en ese simulador.
+    private func allowNotices() {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 4) else { return }
+        snap("aviso-permiso")
+        alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
+    }
+
+    private func openCharges(_ app: XCUIApplication, english: Bool = false, menuSnapshot: String? = nil) {
+        app.buttons[english ? "More" : "Más"].tap()
+        let charges = app.buttons[english ? "Charges" : "Cobros"]
+        // With the largest text, the native menu can scroll before XCTest even sees «Cobros».
+        _ = charges.waitForExistence(timeout: 3)
+        let mosaic = app.buttons[english ? "Mosaic" : "Mosaico"].firstMatch
+        for _ in 0..<5 {
+            if charges.exists && charges.isHittable { break }
+            let menu = mosaic.exists && mosaic.isHittable ? mosaic : surface(app)
+            menu.swipeUp(velocity: .slow)
+        }
+        require(charges, "No está «Cobros» en «···»")
+        guard charges.isHittable else {
+            snap("fallo-menu-cobros")
+            XCTFail("No se puede tocar «Cobros» tras desplazar «···»")
+            return
+        }
+        if let menuSnapshot {
+            // Open and upright it ran off the left with the largest type (2026-12-25).
+            snap(menuSnapshot)
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThanOrEqual(charges.frame.minX, window.minX, "El menú se sale por la izquierda")
+            XCTAssertLessThanOrEqual(charges.frame.maxX, window.maxX, "El menú se sale por la derecha")
+        }
+        charges.tap()
+    }
+
+    /// AV-A: se enciende en el cobro, dice qué día llega y se acuerda al volver.
+    func testElAvisoDeUnCobroSeEnciendeYSeRecuerda() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"])
+        openCharges(app)
+        let row = app.buttons["renglon-Ondas"].firstMatch
+        for _ in 0..<8 where !row.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(row, "No está «Ondas»").tap()
+        let toggle = app.switches["avisarme-antes"]
+        for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
+        XCTAssertEqual(require(toggle, "No ofrece avisar").value as? String, "0", "Uno de cada mes viene encendido")
+        snap("aviso-apagado")
+        turnOn(toggle, "Avisarme antes")
+        allowNotices()
+        let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Próximo aviso:", "un día antes.")).firstMatch
+        require(hint, "No dice qué día avisa")
+        snap("aviso-encendido")
+        app.terminate()
+    }
+
+    /// The first letter used to grow the summary over the name. Check both paths into
+    /// the field, including the switch from the number pad to the taller keyboard.
+    func testGuardarNoTapaElNombreDeUnCobroNuevoAlEscribirlo() {
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        for (size, extra) in [("grande", largest), ("normal", [])] {
+            for tapping in [false, true] {
+                let way = "letra \(size), \(tapping ? "tocando el campo" : "con «Ir al nombre»")"
+                let app = launch(extra: extra)
+                openCharges(app)
+                let add = app.buttons["agregar-cobro"]
+                for _ in 0..<8 where !isClear(add, app) { scrollForm(app) }
+                require(add, "No se puede agregar un cobro").tap()
+                let amount = require(app.textFields["fijo-monto"], "No abrió la hoja del cobro")
+                amount.tap()
+                amount.typeAmount("960")
+                let name = app.textFields["fijo-nombre"]
+                if tapping {
+                    for _ in 0..<6 where !isClear(name, app) { scrollForm(app) }
+                    require(name, "No está el nombre (\(way))").tap()
+                } else {
+                    reachSaveAction(app.buttons["siguiente-teclado"], in: app, way: way).tap()
+                }
+                for letters in ["D", "ominio"] {
+                    require(name, "No está el nombre (\(way))").typeText(letters)
+                    checkNameVisible(name, in: app, large: size == "grande", way: "\(way), «\(letters)»")
+                }
+                XCTAssertEqual(name.value as? String, "Dominio", "No se escribió completo (\(way))")
+                snap("nombre-del-cobro-\(size)-\(tapping ? "toque" : "paso")")
+                let save = reachSaveAction(app.buttons["hoja-guardar"], in: app, way: way)
+                XCTAssertTrue(save.isEnabled, "«Guardar» está desactivado (\(way))")
+                save.tap()
+                XCTAssertTrue(save.waitForNonExistence(timeout: 5), "No se pudo guardar el cobro (\(way))")
+                app.terminate()
+            }
+        }
+    }
+
+    private func checkNameVisible(_ name: XCUIElement, in app: XCUIApplication, large: Bool, way: String) {
+        let keyboard = app.keyboards.firstMatch
+        let summary = app.staticTexts["resumen-guardar"]
+        let save = app.buttons["hoja-guardar"]
+        let frames = settled("el nombre, el teclado y las barras (\(way))") {
+            [name.frame, app.navigationBars.firstMatch.frame,
+             keyboard.exists ? keyboard.frame : .null,
+             summary.exists ? summary.frame : .null, save.exists ? save.frame : .null]
+        }
+        let field = frames[0], header = frames[1], keys = frames[2]
+        XCTAssertFalse(keys.isEmpty, "Se guardó el teclado a media palabra (\(way))")
+        XCTAssertFalse(field.isEmpty, "No se ve el nombre (\(way))")
+        XCTAssertGreaterThanOrEqual(field.minY, header.maxY - 1, "El encabezado tapa el nombre (\(way))")
+        // The last section may be off screen or not even loaded yet.
+        let below = frames[2...].filter { !$0.isEmpty }.map(\.minY).min() ?? 0
+        XCTAssertLessThanOrEqual(field.maxY, below, "El teclado o «Guardar» tapa el nombre (\(way))")
+        let line = frames[3], button = frames[4]
+        if !large || (!button.isEmpty && button.minY < keys.minY) {
+            XCTAssertFalse(line.isEmpty, "Falta el resumen junto a «Guardar» (\(way))")
+            if large {
+                XCTAssertEqual(button.height, 44, accuracy: 1, "Creció «Guardar» (\(way))")
+                XCTAssertLessThanOrEqual(line.height, 45, "El resumen ocupa más de una línea (\(way))")
+                XCTAssertTrue(button.contains(CGPoint(x: button.midX, y: line.midY)), "Se apiló el resumen (\(way))")
+            }
+        }
+    }
+
+    private func reachSaveAction(_ button: XCUIElement, in app: XCUIApplication, way: String) -> XCUIElement {
+        let keyboard = app.keyboards.firstMatch
+        for _ in 0..<12 {
+            if button.exists && button.isHittable { return button }
+            guard keyboard.exists else {
+                scrollForm(app)
+                continue
+            }
+            // The middle of the window may already be behind the keyboard.
+            let top = app.navigationBars.firstMatch.frame.maxY, bottom = keyboard.frame.minY
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let x = app.windows.firstMatch.frame.midX
+            let start = origin.withOffset(CGVector(dx: x, dy: bottom - 12))
+            start.press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: top + 12)))
+        }
+        XCTAssertTrue(button.exists && button.isHittable, "No se alcanza el botón al deslizar (\(way))")
+        return button
+    }
+
+    /// AV-A: uno nuevo de cada año ya viene encendido; al hacerlo mensual, no.
+    func testUnCobroAnualNuevoYaVieneConAviso() {
+        let app = launch()
+        openCharges(app)
+        require(app.buttons["agregar-cobro"], "No se puede agregar un cobro").tap()
+        let amount = require(app.textFields["fijo-monto"], "No abrió la hoja del cobro")
+        amount.tap()
+        amount.typeAmount("960")
+        app.textFields["fijo-nombre"].tap()
+        app.textFields["fijo-nombre"].typeText("Dominio")
+        snap("aviso-anual-teclado")
+        let year = app.segmentedControls["frecuencia"].buttons["Año"]
+        // With the keyboard up it is under «Guardar»: the tap saved, or the drag pulled the sheet down (2026-12-25).
+        if app.keyboards.firstMatch.exists { scrollForm(app) }
+        bringClear(year, app)
+        require(year, "No ofrece «Año»").tap()
+        let toggle = app.switches["avisarme-antes"]
+        for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
+        XCTAssertEqual(require(toggle, "No ofrece avisar").value as? String, "1", "Uno de cada año no viene encendido")
+        // Its key sits inside the row: what is measured is the row (2026-12-25).
+        let row = app.cells.containing(NSPredicate(format: "identifier == 'avisarme-antes'")).firstMatch
+        XCTAssertEqual(require(row, "No está el renglón del aviso").frame.height, 52, accuracy: 1, "«Avisarme antes» no mide como los demás")
+        snap("aviso-anual-nuevo")
+        // Dated today, its morning is this one or next year's: either way the day is said.
+        require(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Próximo aviso:")).firstMatch, "No dice qué día avisa")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '..'")).firstMatch.exists, "Una frase con dos puntos seguidos")
+        scrollForm(app)
+        snap("aviso-anual-nuevo-abajo")
+        app.buttons["hoja-guardar"].tap()
+        allowNotices()
+        require(app.staticTexts["como-Dominio"].firstMatch, "No se guardó")
+        XCTAssertFalse(app.buttons["avisos-anuales-si"].exists, "Sugiere el que ya avisa")
+        snap("aviso-anual-lista")
+    }
+
+    /// AV-A: los de cada año que ya estaban se sugieren una vez.
+    func testLosAnualesQueYaEstabanSeSugierenUnaVez() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-anual"])
+        openCharges(app)
+        let yes = app.buttons["avisos-anuales-si"]
+        for _ in 0..<8 where !yes.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(yes, "No sugiere avisar de los de cada año")
+        snap("aviso-sugerencia")
+        yes.tap()
+        allowNotices()
+        XCTAssertTrue(yes.waitForNonExistence(timeout: 5), "La sugerencia se quedó")
+        app.buttons["hoja-listo"].tap()
+        openCharges(app)
+        require(app.buttons["hoja-listo"], "No volvió a abrir «Cobros»")
+        XCTAssertFalse(yes.waitForExistence(timeout: 2), "Volvió a sugerirlo")
+        let yearly = app.buttons["renglon-Dominio web"].firstMatch
+        for _ in 0..<8 where !yearly.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(yearly, "No está el anual").tap()
+        let toggle = app.switches["avisarme-antes"]
+        for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
+        XCTAssertEqual(require(toggle, "No ofrece avisar").value as? String, "1", "Dijo que sí y no quedó encendido")
+        snap("aviso-anual-ficha")
+    }
+
+    /// La ficha de uno anual con la letra más grande: sus fechas, con su año, no se parten.
+    func testLaFichaAnualConLaLetraMasGrande() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-anual", "-centavo-abrir", "fijos",
+                                                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let yearly = app.buttons["renglon-Dominio web"].firstMatch
+        for _ in 0..<14 where !yearly.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(yearly, "No está el anual").tap()
+        let next = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Siguen'")).firstMatch
+        for _ in 0..<8 where !next.isHittable { scrollForm(app) }
+        let years = require(next, "No dice las que siguen").label.components(separatedBy: "20").count
+        XCTAssertGreaterThanOrEqual(years, 3, "Las que siguen no dicen su año: \(next.label)")
+        snap("ficha-anual-grande")
+    }
+
+    /// Sin permiso, el interruptor no presume: se ve apagado, dice qué falta y «Cobros» también.
+    func testSinPermisoElAvisoSeVeApagadoYLoDice() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-anual", "-centavo-avisos-apagados"])
+        openCharges(app)
+        let yes = app.buttons["avisos-anuales-si"], out = app.buttons["avisos-ajustes"]
+        for _ in 0..<8 where !yes.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(yes, "No sugiere avisar de los de cada año").tap()
+        require(out, "Dijo que sí y nada dice que no puede avisar")
+        snap("aviso-sin-permiso-cobros")
+        let yearly = app.buttons["renglon-Dominio web"].firstMatch
+        for _ in 0..<8 where !yearly.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(yearly, "No está el anual").tap()
+        let toggle = app.switches["avisarme-antes"]
+        for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
+        XCTAssertEqual(require(toggle, "No ofrece avisar").value as? String, "0", "Encendido sin poder avisar")
+        XCTAssertTrue(out.exists, "No dice qué falta")
+        snap("aviso-sin-permiso-ficha")
+        press(toggle)
+        XCTAssertTrue(out.waitForNonExistence(timeout: 5), "Tocarlo otra vez no lo olvida")
+        press(toggle)
+        require(out, "Al tocarlo sin permiso no explica nada")
+        XCTAssertEqual(toggle.value as? String, "0")
+    }
+
+    /// AV-A: tocar el aviso abre su cobro. El aviso lo manda desde fuera quien corre la prueba
+    /// (`simctl push`), con `TEST_RUNNER_CENTAVO_AVISO=1`.
+    func testTocarElAvisoAbreSuCobro() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CENTAVO_AVISO"] != nil, "Necesita un aviso mandado desde fuera")
+        try waitForNotice(of: "Ondas", timeout: 90)
+    }
+
+    /// El aviso de verdad: lo programa la app y lo entrega el iPhone solo, sin que nadie lo mande.
+    /// Pide que en el simulador falte poco para las 9 (`TEST_RUNNER_CENTAVO_NUEVE`, con el cobro que
+    /// toca al día siguiente: «Trazo Pro» el 25, «Lecturas» el 27).
+    func testElAvisoLlegaSoloALasNueve() throws {
+        guard let name = ProcessInfo.processInfo.environment["CENTAVO_NUEVE"] else {
+            throw XCTSkip("Necesita un simulador que vaya a dar las 9")
+        }
+        try waitForNotice(of: name, timeout: 45 * 60, reopens: false)
+    }
+
+    /// En el iPhone Duo abierto, del título a su texto hay lo mismo en los dos idiomas, con el respaldo
+    /// encontrado y con letra grande: el inglés dejaba un hueco (2026-12-26).
+    func testEnElDuoAbiertoElTextoQuedaALaMismaDistancia() throws {
+        try XCTSkipUnless(Self.isOpen, "Pide el iPhone Duo abierto y acostado")
+        var gaps: [String: CGFloat] = [:]
+        for (language, title, line) in [("es-MX", "¿Cuánto puedes gastar hoy?", "Cada pago"), ("en-US", "How much can you spend today?", "Every ")] {
+            for (state, extra) in [("normal", []), ("encontrado", ["-centavo-iphone-nuevo", "encontrado"]),
+                                   ("grande", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]),
+                                   ("accesibilidad", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language.replacingOccurrences(of: "-", with: "_"),
+                                       "-centavo-empty", "-centavo-onboarding", "-centavo-dibujos-quietos"] + extra
+                app.launch()
+                let head = require(app.staticTexts[title].firstMatch, "No está el título (\(language), \(state))", timeout: 20)
+                let text = require(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", line)).firstMatch,
+                                   "No está el texto (\(language), \(state))")
+                let frames = settled("el título y el texto de bienvenida") { [head.frame, text.frame] }
+                gaps["\(language) \(state)"] = frames[1].minY - frames[0].maxY
+                snap("bienvenida-\(language)-\(state)")
+                app.terminate()
+            }
+        }
+        let first = try XCTUnwrap(gaps["es-MX normal"])
+        for (name, gap) in gaps { XCTAssertEqual(gap, first, accuracy: 1, "El espacio cambia: \(name) · \(gaps)") }
+    }
+
+    private func waitForNotice(of name: String, timeout: TimeInterval, reopens: Bool = true) throws {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"])
+        openCharges(app)
+        let row = app.buttons["renglon-\(name)"].firstMatch
+        for _ in 0..<8 where !row.isHittable { surface(app).swipeUp(velocity: .slow) }
+        require(row, "No está «\(name)»").tap()
+        let toggle = app.switches["avisarme-antes"]
+        for _ in 0..<8 where !isClear(toggle, app) { scrollForm(app) }
+        turnOn(toggle, "Avisarme antes")
+        allowNotices()
+        // Nothing on top: a sheet left open stays, and has the same switch. The demo forgets what was
+        // turned on when it opens again, and the iPhone would no longer have what to tell.
+        let detail = app.navigationBars.buttons["Editar"]
+        if reopens {
+            app.terminate()
+            app.launch()
+        } else {
+            app.buttons["hoja-cancelar"].firstMatch.tap()
+            XCTAssertTrue(detail.waitForNonExistence(timeout: 10), "No cerró la ficha")
+            require(app.buttons["hoja-listo"], "No está «Listo»").tap()
+        }
+        XCTAssertTrue(app.buttons["Anotar gasto"].waitForExistence(timeout: 20), "No volvió a abrir")
+        XCTAssertFalse(detail.exists, "Ya estaba en un cobro")
+        // Another app in front: the home button does nothing on the iPhone Duo's simulator.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").launch()
+        // Asked right away it may still say it is in front, with the Mac busy.
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate { app, _ in
+            (app as? XCUIApplication)?.state != .runningForeground
+        }, object: app)
+        XCTAssertEqual(XCTWaiter().wait(for: [left], timeout: 20), .completed, "La app no salió de la pantalla")
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let banner = phone.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Mañana se cobra \(name)")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: timeout), "No llegó el aviso")
+        print("AVISO \(Int(Date().timeIntervalSince1970))")
+        snap("aviso-llega")
+        banner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "No abrió la app")
+        require(detail, "No abrió la ficha del cobro")
+        require(app.switches["avisarme-antes"], "No es la ficha del cobro")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch.exists, "Abrió otro cobro")
+        snap("aviso-tocado")
+    }
+
+    func testCapturasDelAvisoGrandeYEnIngles() {
+        for (name, extra) in [("ingles", ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]),
+                              ("grande", ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX",
+                                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            let app = XCUIApplication()
+            app.launchArguments = extra + ["-centavo-sin-animaciones", "-centavo-demo", "-centavo-cobros", "-centavo-cobros-extremos",
+                                           "-monthlyBudget", "8000", "-centavo-abrir", "anotar"]
+            app.launch()
+            let repeats = app.switches["se-repite"]
+            for _ in 0..<14 where !isClear(repeats, app) { scrollForm(app) }
+            turnOn(repeats, "Se repite")
+            let toggle = app.switches["avisarme-antes"]
+            for _ in 0..<20 where !isClear(toggle, app) { scrollForm(app) }
+            turnOn(toggle, "Avisarme antes")
+            allowNotices()
+            snap("aviso-\(name)-renglon")
+            scrollForm(app)
+            snap("aviso-\(name)-hoja")
+            app.terminate()
+            app.launchArguments = extra + ["-centavo-sin-animaciones", "-centavo-demo", "-centavo-cobros", "-centavo-cobros-extremos",
+                                           "-monthlyBudget", "8000"]
+            app.launch()
+            openCharges(app, english: name == "ingles", menuSnapshot: "menu-\(name)")
+            let yes = app.buttons["avisos-anuales-si"]
+            for _ in 0..<12 where !yes.isHittable { surface(app).swipeUp(velocity: .slow) }
+            require(yes, "No sugiere avisar de los de cada año")
+            snap("aviso-\(name)-sugerencia")
+            app.terminate()
+        }
+    }
+
     func testUnCobroSemanalDesdeCobros() {
         let app = launch()
-        app.buttons["Más"].tap()
-        require(app.buttons["Cobros"], "No está «Cobros» en «···»").tap()
+        openCharges(app)
         require(app.buttons["agregar-cobro"], "No se puede agregar un cobro").tap()
         let amount = require(app.textFields["fijo-monto"], "No abrió la hoja del cobro")
         amount.tap()
@@ -1605,7 +2187,10 @@ final class FlowTests: XCTestCase {
         app.textFields["fijo-nombre"].tap()
         app.textFields["fijo-nombre"].typeText("Limpieza")
         let week = app.segmentedControls["frecuencia"].buttons["Semana"]
-        for _ in 0..<8 where !isClear(week, app) { scrollForm(app) }
+        // In short, held drags: a fling on the closed Duo went past it.
+        // The keyboard first, as in the yearly one: under «Guardar» the drag pulled the sheet down.
+        if app.keyboards.firstMatch.exists { scrollForm(app) }
+        bringClear(week, app)
         week.tap()
         XCTAssertTrue(week.isSelected, "No quedó «Semana»")
         choose(app, "alone")
@@ -1644,9 +2229,10 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["folio"].exists || app.descendants(matching: .any)["folio"].exists,
                       "No está el folio")
         // Day 12, the demo's Cine: the middle of the 12th bar of the month's 31.
-        // Measured on the bars: the element spans the screen, the bars keep the list's margin.
+        // Measured on the bars: the element spans the content, the bars keep the list's margin. Not on
+        // the window: on the closed Duo the content leaves room for the buttons at its side.
         let left = app.buttons["Boleto"].frame.minX
-        let wide = app.windows.firstMatch.frame.width - 2 * left
+        let wide = code.frame.width - 2 * left
         let height = code.frame.minY + code.frame.height * 0.3
         func day(_ number: CGFloat) -> XCUICoordinate {
             app.coordinate(withNormalizedOffset: .zero)
@@ -1697,7 +2283,7 @@ final class FlowTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         let section = app.descendants(matching: .any)["en-que-se-va"]
-        for _ in 0..<6 where !section.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !section.isHittable { surface(app).swipeUp() }
         require(section, "No aparece «En qué se va»")
         let lines = section.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'parte-'"))
@@ -1729,7 +2315,7 @@ final class FlowTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         let section = app.descendants(matching: .any)["en-que-se-va"]
-        for _ in 0..<6 where !section.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !section.isHittable { surface(app).swipeUp() }
         require(section, "No aparece «En qué se va»")
         let tiles = section.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'parte-'"))
@@ -1742,7 +2328,7 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(tile.label.contains("$"), "Bloque sin monto: «\(tile.label)»")
             XCTAssertLessThanOrEqual(tile.frame.maxX, window.maxX + 0.5, "«\(name)» se sale de la pantalla")
             XCTAssertGreaterThanOrEqual(tile.frame.minX, window.minX - 0.5, "«\(name)» se sale de la pantalla")
-            XCTAssertGreaterThanOrEqual(tile.frame.height, 44, "«\(name)» es muy chico para tocarlo")
+            XCTAssertTrue(meetsTapMinimum(tile.frame.height), "«\(name)» es muy chico para tocarlo")
         }
         snap("flujo-mosaico-letra-de-accesibilidad")
     }
@@ -1771,7 +2357,7 @@ final class FlowTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         let divider = app.descendants(matching: .any)["divisor-dia"].firstMatch
-        for _ in 0..<12 where !divider.isHittable { app.swipeUp() }
+        for _ in 0..<12 where !divider.isHittable { surface(app).swipeUp() }
         require(divider, "No aparece el divisor del día con letra grande")
         let window = app.windows.firstMatch.frame
         let dividers = app.descendants(matching: .any).matching(identifier: "divisor-dia")
@@ -1805,8 +2391,7 @@ final class FlowTests: XCTestCase {
         let parts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'parte-'"))
         XCTAssertEqual(parts.count, 3, "No muestra tres categorías")
         XCTAssertTrue(parts.firstMatch.label.contains("%"), "No dice el porcentaje: \(parts.firstMatch.label)")
-        bringClear(more, app)
-        more.tap()
+        revealOnHome(more, in: app).tap()
         XCTAssertTrue(parts.element(boundBy: 3).waitForExistence(timeout: 3), "No abrió las demás")
     }
 
@@ -1854,11 +2439,10 @@ final class FlowTests: XCTestCase {
     func testSinPagosDeWalletInvitaAConfigurarYAbreLaGuia() {
         let app = launch(budget: true, extra: ["-centavo-demo-large"])
         let health = require(app.buttons["salud-captura"], "No dice cómo va la captura")
-        XCTAssertTrue(health.label.localizedCaseInsensitiveContains("sin conectar"), "Dice: \(health.label)")
+        XCTAssertTrue(health.label.localizedCaseInsensitiveContains("no llegan pagos"), "Dice: \(health.label)")
         // Past the budget the plan sits above it: bring the line out from under the bottom bar,
         // without sending it under the top one, where a tap lands on the bar (CI, 29c487d).
-        bringClear(health, app)
-        health.tap()
+        revealOnHome(health, in: app).tap()
         stepByStep(app)
         require(app.buttons["guia-siguiente"], "No abrió la guía")
     }
@@ -1878,11 +2462,24 @@ final class FlowTests: XCTestCase {
         try XCTSkipUnless(add.waitForExistence(timeout: 5), "Solo en iOS 27: antes no hay atajo armado")
         require(app.descendants(matching: .any)["guia-comprobacion"], "No dice si ya llegó un pago")
         snap("flujo-atajo-armado")
-        add.tap()
+        XCTAssertTrue(add.isHittable)
+        require(app.buttons["atajo-paso-a-paso"], "Falta la guía manual").tap()
+        require(app.buttons["guia-anterior"], "No se puede volver al atajo preparado").tap()
+        require(add, "No regresó al atajo preparado").tap()
         // The share sheet offers Atajos, which imports the file.
         let shortcuts = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label IN %@", ["Atajos", "Shortcuts"])).firstMatch
         require(shortcuts, "La hoja no ofrece Atajos")
+    }
+
+    func testUnArchivoAusenteOfreceLaGuiaManual() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+                               "-centavo-atajo", "-centavo-atajo-sin-archivo", "-centavo-sin-animaciones"]
+        app.launch()
+        require(app.buttons["guia-siguiente"], "Sin archivo debe abrir la guía de ocho pasos", timeout: 20)
+        XCTAssertFalse(app.buttons["atajo-agregar"].exists)
+        XCTAssertFalse(app.buttons["guia-anterior"].isEnabled)
     }
 
     // MARK: Guía del atajo
@@ -1897,7 +2494,7 @@ final class FlowTests: XCTestCase {
         }
         stepByStep(app)
         let next = require(app.buttons["guia-siguiente"], "No abrió la guía paso a paso")
-        // 8 steps on iOS 26, 7 on iOS 27: walk until the last one.
+        // Walk until the last step on either version.
         for _ in 0..<10 where next.isEnabled { next.tap() }
         XCTAssertFalse(next.isEnabled, "La guía no tiene fin")
         return require(app.descendants(matching: .any)["guia-comprobacion"], "El último paso no comprueba la captura")
@@ -1909,11 +2506,11 @@ final class FlowTests: XCTestCase {
         snap("flujo-guia-esperando")
     }
 
-    /// «Ya funciona» only once a payment arrives after the guide was opened (2026-11-11):
+    /// «Llegó tu pago» only once a payment arrives after the guide was opened (2026-11-11):
     /// `-centavo-guia-llega-pago` delivers one a moment after the check is on screen.
     func testLaGuiaConfirmaQueLaCapturaFunciona() {
         let check = walkGuideToTheEnd(launch(demo: true, extra: ["-centavo-guia-llega-pago"]))
-        let works = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Ya funciona"),
+        let works = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Llegó tu pago"),
                                               object: check)
         XCTAssertEqual(XCTWaiter().wait(for: [works], timeout: 10), .completed, "Dice: \(check.label)")
         XCTAssertTrue(check.label.contains("Abarrotes"), "Dice: \(check.label)")
@@ -1924,13 +2521,58 @@ final class FlowTests: XCTestCase {
     /// are not taken as proof that the automation works (it said «Ya funciona» in false).
     func testLaGuiaNoDaPorBuenoUnPagoDeAntes() {
         let check = walkGuideToTheEnd(launch(demo: true))
-        XCTAssertFalse(check.label.contains("Ya funciona"), "Dice: \(check.label)")
+        XCTAssertFalse(check.label.contains("Llegó tu pago"), "Dice: \(check.label)")
         XCTAssertTrue(check.label.contains("Esperando un pago nuevo"), "Dice: \(check.label)")
         XCTAssertTrue(check.label.contains("Último pago"), "Dice: \(check.label)")
         // «con Apple Pay» in iOS 27, «acercando el iPhone» in iOS 26 (`CaptureCopy.proveIt`).
         XCTAssertTrue(check.label.contains("Paga algo"), "Dice: \(check.label)")
         XCTAssertTrue(check.label.contains("para comprobar"), "Dice: \(check.label)")
         snap("flujo-guia-pago-de-antes")
+    }
+
+    /// Step 1 says what the floating window is before «Abrir Atajos» opens it (2026-12-27).
+    /// `-centavo-guia-flota` stands in for Picture in Picture, which the simulator lacks.
+    func testLaGuiaExplicaLaVentanitaAntesDeAbrirAtajos() {
+        let languages = [("es-MX", "es_MX", "Atajos", "No usa el micrófono."),
+                         ("en", "en_US", "Shortcuts", "It doesn’t use the mic.")]
+        for (language, locale, name, promise) in languages {
+            let app = guideOnStepOne(language, locale, ["-centavo-guia-flota"])
+            let open = require(app.buttons["guia-abrir-atajos"], "No abrió la guía", timeout: 20)
+            let note = require(app.descendants(matching: .any)["guia-ventanita"], "No explica la ventanita (\(language))")
+            XCTAssertTrue(note.label.contains(name) && note.label.contains(promise), "Dice: \(note.label)")
+            // Whole and in sight without scrolling, above the picture (so above the lead under it)
+            // and above the button.
+            let lead = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Apple ")).firstMatch
+            XCTAssertGreaterThanOrEqual(note.frame.minY, app.navigationBars.firstMatch.frame.maxY, "Arriba se corta")
+            XCTAssertLessThanOrEqual(note.frame.maxY, open.frame.minY, "El botón la tapa")
+            XCTAssertLessThanOrEqual(note.frame.maxY, require(lead, "No está el texto del paso").frame.minY,
+                                     "No va antes del dibujo")
+            snap("guia-ventanita-\(language)")
+            // The argument only adds the sentence: the button still opens Atajos.
+            open.tap()
+            let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+            XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 15), "No abrió Atajos")
+            shortcuts.terminate()
+            app.terminate()
+        }
+    }
+
+    /// Not where it can't float (the simulator), nor once it failed on this iPhone.
+    func testLaGuiaNoPrometeUnaVentanitaQueNoSale() {
+        for extra in [[], ["-centavo-guia-flota", "-respaldo.esteIPhone.guiaNoFlota", "YES"]] {
+            let app = guideOnStepOne("es-MX", "es_MX", extra)
+            require(app.buttons["guia-abrir-atajos"], "No abrió la guía", timeout: 20)
+            XCTAssertFalse(app.descendants(matching: .any)["guia-ventanita"].exists, "Promete la ventanita: \(extra)")
+            app.terminate()
+        }
+    }
+
+    private func guideOnStepOne(_ language: String, _ locale: String, _ extra: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-centavo-sin-animaciones",
+                               "-centavo-empty", "-centavo-guia-paso", "0"] + extra
+        app.launch()
+        return app
     }
 
     // MARK: Pagos pendientes
@@ -2008,7 +2650,7 @@ final class FlowTests: XCTestCase {
         // The one left arrived with only a name: the sheet opens with it as the shop, no amount.
         app.buttons.matching(identifier: "pendiente-anotar").firstMatch.tap()
         let empty = require(app.textFields["monto"], "«Anotar» no abrió la hoja de gasto")
-        XCTAssertEqual(app.textFields["comercio"].value as? String, "Google", "La hoja no trae el nombre del aviso")
+        XCTAssertEqual(app.textFields["comercio"].value as? String, "Cafetería", "La hoja no trae el nombre del aviso")
         XCTAssertNotEqual(empty.value as? String, "319.00", "El monto del pago anterior se quedó en la hoja")
     }
 
@@ -2069,13 +2711,13 @@ final class FlowTests: XCTestCase {
     func testCerrarNuevoGastoDejaHoyDondeEstaba() {
         let app = launch(demo: true, budget: true)
         let figure = require(app.staticTexts["hoy-puedes-gastar"], "No está la cifra")
-        let place = figure.frame.minY
+        let place = settled("la cifra de Hoy") { figure.frame }.minY
         app.buttons["Anotar gasto"].tap()
         let amount = require(app.textFields["monto"], "No abrió la hoja de gasto")
         require(app.keyboards.firstMatch, "El teclado no salió solo")
         app.buttons["hoja-cancelar"].tap()
         XCTAssertTrue(waitForDisappearance(amount), "La hoja no se cerró")
-        XCTAssertEqual(figure.frame.minY, place, accuracy: 1, "Al cerrar la hoja, Hoy se movió")
+        XCTAssertEqual(settled("Hoy al cerrar la hoja") { figure.frame }.minY, place, accuracy: 1, "Al cerrar la hoja, Hoy se movió")
     }
 
     // MARK: Volumen
@@ -2087,7 +2729,7 @@ final class FlowTests: XCTestCase {
 
         // Scroll the ledger a long way, then come back and use the app.
         let scrolled = Date()
-        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<6 { surface(app).swipeUp(velocity: .fast) }
         let scrolling = Date().timeIntervalSince(scrolled)
 
         let editorStarted = Date()
@@ -2120,7 +2762,7 @@ final class FlowTests: XCTestCase {
 
     func testSiLaBaseNoAbreSeExplicaEnVezDeCerrarse() {
         let app = launchBroken()
-        require(app.staticTexts["Al día no pudo abrir tus gastos"],
+        require(app.staticTexts["Spendiem no pudo abrir tus gastos"],
                 "No mostró la pantalla de error de la base")
         XCTAssertFalse(app.buttons["Anotar gasto"].exists)
         // Sin saber la causa no se promete que no se perdió nada, ni se culpa al espacio.
@@ -2136,17 +2778,17 @@ final class FlowTests: XCTestCase {
         // La base sigue rota: lo dice y la pantalla se queda, sin cerrarse.
         retry.tap()
         require(app.staticTexts["error-base-sigue"], "No dijo que todavía no abre")
-        XCTAssertTrue(app.staticTexts["Al día no pudo abrir tus gastos"].exists)
+        XCTAssertTrue(app.staticTexts["Spendiem no pudo abrir tus gastos"].exists)
         snap("flujo-error-base-sigue")
     }
 
     func testSiLaBaseAbreAlReintentarSeEntraSinCerrarLaApp() {
         let app = launchBroken(["-centavo-broken-store-una-vez", "-centavo-demo", "-monthlyBudget", "8000"])
-        require(app.staticTexts["Al día no pudo abrir tus gastos"],
+        require(app.staticTexts["Spendiem no pudo abrir tus gastos"],
                 "No mostró la pantalla de error de la base")
         require(app.buttons["error-base-reintentar"], "No hay «Intentar otra vez»").tap()
         require(app.buttons["Anotar gasto"], "«Intentar otra vez» no abrió la app", timeout: 20)
-        XCTAssertFalse(app.staticTexts["Al día no pudo abrir tus gastos"].exists)
+        XCTAssertFalse(app.staticTexts["Spendiem no pudo abrir tus gastos"].exists)
     }
 
     func testSiElIPhoneNoTieneEspacioLaPantallaDeErrorLoDice() {
@@ -2159,10 +2801,10 @@ final class FlowTests: XCTestCase {
 
     func testLaPantallaDeErrorConLetraDeAccesibilidadSeDesplazaHastaLaCopia() {
         let app = launchBroken(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        require(app.staticTexts["Al día no pudo abrir tus gastos"],
+        require(app.staticTexts["Spendiem no pudo abrir tus gastos"],
                 "No mostró la pantalla de error de la base")
         let copy = app.buttons["error-base-copia"]
-        for _ in 0..<12 where !copy.isHittable { app.swipeUp() }
+        for _ in 0..<12 where !copy.isHittable { surface(app).swipeUp() }
         XCTAssertTrue(copy.isHittable, "Con letra grande no se llega a «Guardar una copia de mis datos»")
         let window = app.windows.firstMatch.frame
         for element in [copy, app.buttons["error-base-reintentar"]] {
@@ -2181,26 +2823,33 @@ final class FlowTests: XCTestCase {
     private func isClear(_ element: XCUIElement, _ app: XCUIApplication) -> Bool {
         guard element.exists, element.isHittable else { return false }
         // Under the top bar it still calls itself hittable, and the tap lands on the bar.
-        let top = app.navigationBars.firstMatch
-        if top.exists, element.frame.midY <= top.frame.maxY { return false }
+        let frame = element.frame
         let bar = app.staticTexts["resumen-guardar"]
-        guard bar.exists else { return true }
-        return element.frame.midY < bar.frame.minY - 12
+        // The bar can leave between asking if it is there and measuring it (after «Borrar»).
+        let barFrame = bar.exists ? (try? bar.snapshot().frame) : nil
+        if barFrame == nil {
+            let plus = addExpenseButton(in: app)
+            if plus.exists, plus.isHittable { return homeLayout(of: element, in: app).fits }
+        }
+        let top = app.navigationBars.firstMatch
+        if top.exists, frame.midY <= top.frame.maxY { return false }
+        return barFrame.map { frame.midY < $0.minY - 12 } ?? true
     }
 
     private func scrollForm(_ app: XCUIApplication) {
         // Over «Guardar»: with the largest type and the keyboard, its bar begins above the middle.
         let bar = app.staticTexts["resumen-guardar"], height = app.windows.firstMatch.frame.height
-        let low = bar.exists && height > 0 ? min(0.42, (bar.frame.minY - 24) / height) : 0.42
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: low))
-        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
+        let barTop = bar.exists ? (try? bar.snapshot().frame)?.minY : nil
+        let low = barTop.map { height > 0 ? min(0.42, ($0 - 24) / height) : 0.42 } ?? 0.42
+        let start = surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: low))
+        start.press(forDuration: 0.05, thenDragTo: surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
     }
 
     /// The other way: the sheet's form back toward its top, slowly and held at the end so it
     /// does not coast, and from below the top bar so it does not pull the sheet down.
     private func scrollFormBack(_ app: XCUIApplication) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
+        let start = surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        start.press(forDuration: 0.05, thenDragTo: surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
                     withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
@@ -2216,9 +2865,9 @@ final class FlowTests: XCTestCase {
             let frame = element.frame
             if element.isHittable, frame.minY >= top, frame.maxY <= bottom { return }
             let up = frame.maxY > bottom
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.6 : 0.4))
+            let from = surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.6 : 0.4))
             from.press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.42 : 0.58)),
+                       thenDragTo: surface(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.42 : 0.58)),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
         }
     }
@@ -2259,45 +2908,86 @@ final class FlowTests: XCTestCase {
         let guide = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["guia-siguiente", "atajo-agregar"])).firstMatch
         require(guide, "No abrió la guía desde la bienvenida")
         require(app.buttons["hoja-listo"], "La guía no se puede cerrar").tap()
-        require(app.buttons["bienvenida-tutorial"], "Al cerrar la guía no quedó el final de la bienvenida")
+        require(app.buttons["bienvenida-guia"], "Al cerrar la guía no quedó el final de la bienvenida")
         snap("flujo-bienvenida-listo-guia")
         app.buttons["bienvenida-siguiente"].tap()
         require(app.buttons["Anotar gasto"], "«Ver mi día» no llevó a «Hoy»")
     }
 
-    /// The welcome's last page offers «Cómo funciona», and it opens once the welcome is gone.
     func testTutorialDesdeLaBienvenida() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones",
                                "-centavo-empty", "-centavo-onboarding", "-centavo-bienvenida-pagina", "4"]
         app.launch()
-        require(app.buttons["bienvenida-tutorial"], "No está «Cómo funciona» al final de la bienvenida", timeout: 20).tap()
-        require(app.staticTexts["tutorial-titulo"], "No abrió el tutorial desde la bienvenida")
-        app.buttons["tutorial-cerrar"].tap()
+        let link = require(app.buttons["bienvenida-guia"], "No está la guía al final de la bienvenida", timeout: 20)
+        XCTAssertEqual(link.label, "Cómo usar Spendiem")
+        link.tap()
+        require(app.staticTexts["guia-titulo"], "No abrió la guía desde la bienvenida")
+        require(app.buttons["guia-conectar"], "Falta conectar Wallet")
+        app.buttons["guia-cerrar"].tap()
         require(app.buttons["Anotar gasto"], "Al cerrar no quedó «Hoy»")
     }
 
-    /// «Cómo funciona» from «···»: it moves with «Siguiente» and «Anterior», and «Pruébalo»
-    /// closes the stories and opens what it names (the first story: the budget).
+    func testTutorialRespaldoConLetraMaximaEnIngles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-centavo-empty",
+                               "-centavo-abrir", "guia", "-centavo-tema", "respaldo", "-centavo-sin-animaciones",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let title = require(app.staticTexts["guia-tema-titulo"], "No abrió el tema", timeout: 20)
+        XCTAssertEqual(title.label, "Keep a copy every day")
+        let action = guideButton("guia-pruebalo", in: app)
+        let next = require(app.buttons["guia-sigue"], "Falta el tema siguiente")
+        XCTAssertTrue(action.isHittable)
+        XCTAssertLessThanOrEqual(action.frame.maxY, next.frame.minY)
+        XCTAssertEqual(action.label, "Try it")
+        action.tap()
+        let backup = app.navigationBars.staticTexts.matching(NSPredicate(format: "label ==[c] 'Backup'")).firstMatch
+        require(backup, "No abrió Respaldo directamente")
+        backFromBackup(in: app)
+        require(app.buttons["ajustes-listo"], "No volvió a Ajustes").tap()
+        XCTAssertTrue(app.buttons["ajustes-listo"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(require(title, "No regresó al tema").label, "Keep a copy every day")
+    }
+
     func testTutorial() {
         let app = launch()
         app.buttons["Más"].tap()
-        require(app.buttons["Cómo funciona"], "No está «Cómo funciona» en «···»").tap()
-        let title = app.staticTexts["tutorial-titulo"]
-        require(title, "No abrió el tutorial")
-        XCTAssertEqual(title.label, "Tu cifra de hoy")
-        snap("tutorial-1")
-        for (number, name) in [(2, "Lo que sobra pasa a mañana"), (3, "Lo que no es gasto"), (4, "Tu respaldo")] {
-            app.buttons["tutorial-siguiente"].tap()
-            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 3), "«Siguiente historia» no llegó a «\(name)»")
-            snap("tutorial-\(number)")
+        require(app.buttons["Cómo usar Spendiem"], "Falta la guía en «···»").tap()
+        XCTAssertEqual(require(app.staticTexts["guia-titulo"], "No abrió la guía").label, "Cómo usar Spendiem")
+        let wallet = require(app.buttons["guia-conectar"], "Falta Wallet")
+        let first = guideButton("guia-tema-hoy", in: app)
+        XCTAssertLessThan(wallet.frame.minY, first.frame.minY)
+        first.tap()
+        let title = app.staticTexts["guia-tema-titulo"]
+        let names = ["¿Cuánto puedo gastar hoy?", "Poner o cambiar mi presupuesto", "¿Y si hoy gasto menos?", "¿De dónde sale esa cifra?"]
+        func check(_ index: Int) {
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", names[index]), object: title)
+            XCTAssertEqual(XCTWaiter().wait(for: [visible], timeout: 5), .completed)
+            XCTAssertEqual(title.label, names[index])
+            snap("guia-\(index)")
         }
-        XCTAssertEqual(app.buttons["tutorial-siguiente"].label, "Listo", "La última no dice «Listo»")
-        for _ in 1...3 { app.buttons["tutorial-anterior"].tap() }
-        require(app.staticTexts["Tu cifra de hoy"], "«Historia anterior» no regresó")
-        app.buttons["tutorial-pruebalo"].tap()
-        require(app.textFields["presupuesto-monto"], "«Pruébalo» no abrió el presupuesto")
+        check(0)
+        for index in 1...3 {
+            let next = guideButton("guia-sigue", in: app)
+            XCTAssertTrue(next.label.contains(names[index]))
+            next.tap()
+            check(index)
+        }
+        XCTAssertTrue(guideButton("guia-sigue", in: app).label.contains("Que mis pagos se anoten solos"))
+        for index in [2, 1, 0] {
+            backFromBackup(in: app)
+            check(index)
+        }
+        guideButton("guia-pruebalo", in: app).tap()
+        require(app.textFields["presupuesto-monto"], "Sin presupuesto debe abrir el presupuesto")
+        require(app.buttons["hoja-cancelar"], "Falta cerrar el presupuesto").tap()
+        check(0)
+        backFromBackup(in: app)
+        require(app.buttons["guia-cerrar"], "Falta la salida de la guía").tap()
+        require(app.buttons["Anotar gasto"], "No regresó a Hoy")
     }
+
 }
 
 private extension XCUIElement {
@@ -2392,7 +3082,7 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(issues.isEmpty, "Zonas táctiles menores de 44 pt:\n" + issues.joined(separator: "\n"))
     }
 
-    /// `SecondaryButton` («Después», «Cómo funciona · 1 min», «No uso Wallet») answered only on
+    /// `SecondaryButton` («Después», «Cómo usar Spendiem», «No uso Wallet») answered only on
     /// its 17 pt of text (fourth QA round, 2026-11-19): every quiet button reaches 44 pt.
     func testZonasTactilesDeLosBotonesCallados() throws {
         var issues: [String] = []
@@ -2405,7 +3095,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 return true
             }
         }
-        for (page, identifier) in [(3, "bienvenida-despues"), (4, "bienvenida-tutorial")] {
+        for (page, identifier) in [(3, "bienvenida-despues"), (4, "bienvenida-guia")] {
             let app = XCUIApplication()
             app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
                                    "-centavo-onboarding", "-centavo-bienvenida-pagina", "\(page)",

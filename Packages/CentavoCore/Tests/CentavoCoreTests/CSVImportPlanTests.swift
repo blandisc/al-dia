@@ -63,7 +63,7 @@ import Testing
     }
 
     @Test func aCorrectedMerchantNameIsTheSameMerchant() {
-        // El nombre se corrigió en la hoja del gasto: Al día recuerda el cambio.
+        // El nombre se corrigió en la hoja del gasto: Spendiem recuerda el cambio.
         var merchants = MerchantRenames()
         merchants.rename("REST LUMO NARA 0234", to: "Lumo Nara")
         #expect(classify([row("REST LUMO NARA 0234", 175)], [saved("Lumo Nara", 175, shown: "Lumo Nara")],

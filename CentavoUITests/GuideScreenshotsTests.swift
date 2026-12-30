@@ -2,11 +2,11 @@ import XCTest
 
 /// Walks the real Atajos app through the automation the guide teaches, as a new person
 /// would, and keeps a screenshot of every step: the guide's pictures come from here.
-/// Only runs on demand, on a freshly erased iOS simulator with Al día installed:
+/// Only runs on demand, on a freshly erased iOS simulator with Spendiem installed:
 ///
 ///     TEST_RUNNER_CENTAVO_GUIA=1 xcodebuild test … -only-testing:CentavoUITests/GuideScreenshotsTests
 ///
-/// In English (Shortcuts and Al día both in English; every attachment name ends in «-en»):
+/// In English (Shortcuts and Spendiem both in English; every attachment name ends in «-en»):
 ///
 ///     TEST_RUNNER_CENTAVO_GUIA=1 TEST_RUNNER_CENTAVO_GUIA_IDIOMA=en xcodebuild test …
 ///
@@ -175,15 +175,15 @@ final class GuideScreenshotsTests: XCTestCase {
     // MARK: - The walk
 
     func testRecorrerLaAutomatizacion() {
-        // Like someone who just installed it: Al día opened once, so Atajos knows its actions.
-        let alDia = XCUIApplication()
-        alDia.launchArguments = ["-AppleLanguages", words.languages[0], "-AppleLocale", words.locale, "-centavo-empty"]
-        alDia.launch()
+        // Like someone who just installed it: Spendiem opened once, so Atajos knows its actions.
+        let spendiem = XCUIApplication()
+        spendiem.launchArguments = ["-AppleLanguages", words.languages[0], "-AppleLocale", words.locale, "-centavo-empty"]
+        spendiem.launch()
         // Long enough for iOS to hand Atajos the app's actions: with 3 s on a busy Mac the
         // search for «Registrar aviso» came back empty (local run, 2026-11-18).
-        _ = alDia.wait(for: .runningForeground, timeout: 20)
+        _ = spendiem.wait(for: .runningForeground, timeout: 20)
         sleep(8)
-        alDia.terminate()
+        spendiem.terminate()
         sleep(5)
 
         shortcuts.launch()
@@ -264,7 +264,7 @@ final class GuideScreenshotsTests: XCTestCase {
         let tip = find(shortcuts.buttons, words.continueButton)
         if tip.exists { tip.tap() }
         let action = find(shortcuts.cells, words.action)
-        // On a freshly erased iPhone Atajos may not know Al día's actions yet (local runs on
+        // On a freshly erased iPhone Atajos may not know Spendiem's actions yet (local runs on
         // a busy Mac, 2026-11-18): the library has no «Apps» and the search comes back empty.
         // Pull the drawer down, give it time and search again, up to three times.
         for _ in 0..<3 where !action.waitForExistence(timeout: 15) {

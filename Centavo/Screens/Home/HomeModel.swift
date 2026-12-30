@@ -42,6 +42,8 @@ final class HomeModel {
     var showsAllShares = false
     /// «Cobros que vienen» shows every one.
     var showsAllCharges = false
+    /// Goes up to bring the list back to its top, where the calendar is («Novedades»).
+    var topsAsked = 0
     /// The ticket's head scrolled away: on another month, the bar says which one.
     var headGone = false
     /// Where the day just opened in the calendar left its charges, in the list's own space.
@@ -142,8 +144,9 @@ final class HomeModel {
         return monthMemo.value(for: key) { Self.makeMonth(numbers, inputs: inputs, rows: rows) }
     }
 
-    private static func makeNumbers(_ inputs: MonthInputs, rows: [Expense], originals: [Expense],
-                                    in context: ModelContext?) -> MonthNumbers {
+    /// Also what a backup draws while it comes in, before there is a «Hoy» (`BroughtMonth`).
+    static func makeNumbers(_ inputs: MonthInputs, rows: [Expense], originals: [Expense],
+                            in context: ModelContext?) -> MonthNumbers {
         let primary = inputs.currency
         // What doesn't count is left out here, the same way Siri leaves it out (`MonthStatus`).
         let amounts = rows.map(\.asAmount)
@@ -152,7 +155,8 @@ final class HomeModel {
         let paid = SubscriptionBook.budgetPart(subscriptions, rows: rows, primary: primary, month: inputs.viewed,
                                                now: inputs.now, in: context).paid
         let pace = TodayBudget.pace(budget: BudgetStore.amount(from: inputs.budget), rows: rows,
-                                    originals: originals, plans: FixedPlan.decode(inputs.plans),
+                                    originals: originals,
+                                    plans: withOnTheirWay(FixedPlan.decode(inputs.plans), originals: originals, now: inputs.now),
                                     primary: primary, month: inputs.viewed, now: inputs.now,
                                     mode: AllowanceMode(stored: inputs.mode), history: inputs.history,
                                     subscriptions: subscriptions, in: context)
@@ -213,8 +217,13 @@ final class HomeModel {
                 viewed: inputs.viewed, now: inputs.now, subscriptions: Subscription.decode(inputs.subscriptions),
                 dismissed: SubscriptionBook.dismissed(dismissed), rows: (try? context.fetch(near)) ?? [],
                 covering: DateInterval(start: start, end: end), originals: originals,
-                plans: FixedPlan.decode(inputs.plans), primary: inputs.currency, catalog: catalog)
+                plans: Self.withOnTheirWay(FixedPlan.decode(inputs.plans), originals: originals, now: inputs.now),
+                primary: inputs.currency, catalog: catalog)
         }
+    }
+
+    private static func withOnTheirWay(_ plans: [FixedPlan], originals: [Expense], now: Date) -> [FixedPlan] {
+        plans + ChargeWays.onTheirWay(originals: originals, plans: plans, now: now)
     }
 
     // MARK: The month's barcode
@@ -578,7 +587,7 @@ struct StoreStamp: Equatable {
 }
 
 /// The month's numbers: what a tapped day or category doesn't change.
-private struct MonthNumbers {
+struct MonthNumbers {
     let summary: MonthSummary
     let pace: BudgetPace?
     let calendar: MonthCalendar

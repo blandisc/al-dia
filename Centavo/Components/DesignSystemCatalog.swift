@@ -162,16 +162,23 @@ struct RecipeSheet: View {
     @State private var amount = ""
     @State private var name = ""
     @State private var repeats = false
+    @FocusState private var focused: SaveField?
 
     private var canSave: Bool { !amount.isEmpty && !name.isEmpty }
 
     var body: some View {
         NavigationStack {
-            Form {
+            SaveForm {
                 Section {
                     AmountInputField("Monto", text: $amount, prompt: "0.00", identifier: "receta-monto")
+                        .focused($focused, equals: .amount)
+                        .saveFieldHeight(.amount)
+                        .id(SaveField.amount)
                     TicketTextField("Nombre", text: $name, prompt: "Renta, gimnasio…",
                                     identifier: "receta-nombre")
+                        .focused($focused, equals: .name)
+                        .saveFieldHeight(.name)
+                        .id(SaveField.name)
                     Toggle(isOn: $repeats) { SectionLabel("Se repite") }
                         .tint(Theme.brass)
                 } header: {
@@ -195,7 +202,7 @@ struct RecipeSheet: View {
                     Button("Cancelar") { dismiss() }.font(.ticket(.footnote))
                 }
             }
-            .saveBar(canSave ? "\(name) · \(amount)" : "Falta el monto", enabled: canSave) { dismiss() }
+            .saveBar(canSave ? "\(name) · \(amount)" : "Falta el monto", enabled: canSave, focused: focused) { dismiss() }
         }
     }
 }

@@ -39,13 +39,29 @@ final class CapturaPrimerPagoTests: XCTestCase {
     /// The intent's order: asked first, then saved, then noted.
     private func capture(_ amount: String, _ merchant: String, at moment: Date) throws {
         let arrivedBefore = CaptureArrival.walletKnown()
-        let outcome = try ExpenseRecorder.record(amountText: amount, merchant: merchant, card: "BBVA",
+        let outcome = try ExpenseRecorder.record(amountText: amount, merchant: merchant, card: "Banco azul",
                                                  in: context, primary: "MXN", rules: CategoryRules(),
                                                  hidden: [], renames: MerchantRenames(),
                                                  cardRenames: MerchantRenames(), now: moment)
         XCTAssertEqual(outcome, .saved(merchant: merchant))
         CaptureArrival.note(amount: CaptureText.shown(amount), merchant: merchant,
                             arrivedBefore: arrivedBefore, now: moment, defaults: defaults)
+    }
+
+    func testZeroAndInvalidNeverProveASaveOrAlterTheExpenseAlreadyThere() throws {
+        let old = Expense(amount: 143, currencyMarker: "USD", merchant: "Tienda", date: now)
+        context.insert(old)
+        try context.save()
+        for value in ["$0.00", "MXN 3I9"] {
+            _ = try ExpenseRecorder.record(amountText: value, merchant: "Tienda", card: nil, in: context)
+            XCTAssertFalse(CaptureArrival.walletKnown())
+        }
+        try capture("$47.50", "Cafetería", at: now.addingTimeInterval(60))
+        XCTAssertEqual(old.amount, 143)
+        XCTAssertEqual(old.currencyMarker, "USD")
+        XCTAssertEqual(old.merchant, "Tienda")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Expense>()), 2)
+        XCTAssertEqual(defaults.double(forKey: CaptureArrival.firstKey), now.timeIntervalSinceReferenceDate + 60)
     }
 
     func testElPrimerPagoQuePasaPorElGuardadoCuentaComoPrimero() throws {

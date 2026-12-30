@@ -50,13 +50,14 @@ struct CategoryTile: View {
     @ScaledMetric(relativeTo: .body) private var shortHeight = Theme.Size.categoryTile
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.guideExample) private var guide
     /// The mark changes at once (owner, 2026-12-10): a fade left the old name fading
     /// out dark-on-grey while the new one was still filling in, and the choice felt late.
     /// The light tap in the sheet says it took.
     private var lit: Bool { selected }
 
     private var symbolColor: Color { isAction ? Theme.brass : color }
-    private var nameColor: Color { isAction ? Theme.brass : Theme.ink }
+    private var nameColor: Color { isAction ? Theme.brass : dimmed && guide ? Theme.muted : Theme.ink }
     private var nameStyle: TicketStyle { lit ? .label : .detail }
 
     private var symbol: some View {
@@ -139,7 +140,7 @@ struct CategoryTile: View {
                     .accessibilityHidden(true)
             }
         }
-        .opacity(dimmed ? Theme.Opacity.unselected : Theme.Opacity.visible)
+        .opacity(dimmed && !guide ? Theme.Opacity.unselected : Theme.Opacity.visible)
         .contentShape(Rectangle())
     }
 }

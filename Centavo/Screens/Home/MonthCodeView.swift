@@ -22,6 +22,8 @@ struct MonthCodeView: View {
     /// the row is rebuilt.
     var entrance = Entrance()
 
+    /// The month that comes from «Recuperar mis gastos»: this one stays unseen until it gets here.
+    @State private var landing = MonthLanding.shared
     @State private var drawn = false
     /// A boleto rebuilt (closing a search) is already there: it came in once, when the app
     /// opened, with or without a budget (2026-11-18: without one it faded in again).
@@ -30,6 +32,8 @@ struct MonthCodeView: View {
     /// rests at full (2026-11-18). Settled when it appears.
     @State private var breathesToday: Bool?
 
+    @Environment(\.guideExample) private var guide
+    var showGuideFinger = false
     @State private var touched: Int?
     /// This touch held and read the days: its lift is not also a tap.
     @State private var didScrub = false
@@ -44,10 +48,19 @@ struct MonthCodeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            if guide, let shownDay, let day = code.days.first(where: { $0.number == shownDay }) {
+                // Let the caption take its full height, including at AX5.
+                DayCard(day: day, title: title(shownDay), limit: code.limitPerDay, wholeMoney: wholeMoney)
+            }
             bars
                 .frame(height: height)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .overlay(alignment: .bottomLeading) { card }
+                .overlay(alignment: .bottomLeading) { if !guide { card } }
+                .overlay {
+                    if showGuideFinger, let selectedDay {
+                        GuideDayTouch(selected: selectedDay, count: code.days.count)
+                    }
+                }
                 // Over the card too, which comes and goes with the dimming of the other days
                 // instead of popping in (2026-11-18).
                 .animation(Theme.Motion.animation(Theme.Motion.select, reduceMotion: reduceMotion), value: shownDay)
@@ -64,7 +77,8 @@ struct MonthCodeView: View {
                 .sensoryFeedback(.selection, trigger: touched) { _, new in new != nil }
             MonthAxis(count: code.days.count, marked: code.days.first { $0.kind == .today }?.number)
         }
-        .opacity(shown ? Theme.Opacity.visible : Theme.Opacity.hidden)
+        .opacity(shown && !landing.isComing ? Theme.Opacity.visible : Theme.Opacity.hidden)
+        .background { if landing.isComing { landing.place(for: code, cell: height) } }
         .onAppear {
             if breathesToday == nil {
                 breathesToday = !entrance.todayBreathed
@@ -102,7 +116,7 @@ struct MonthCodeView: View {
     /// its limit is red, and the days to come are hollow. Today is outlined.
     /// Without a budget there is no limit: each day is measured against the month's biggest.
     private var bars: some View {
-        HStack(alignment: .bottom, spacing: Theme.Size.monthBarCellGap) {
+        MonthStrip {
             ForEach(code.days, id: \.number) { day in
                 cell(day)
                     .opacity(opacity(day))
@@ -128,7 +142,7 @@ struct MonthCodeView: View {
             } else {
                 shape.fill(Theme.raised)
                 shape.fill(Theme.brass)
-                    .frame(height: height * fill(day))
+                    .frame(height: height * code.share(of: day))
             }
         }
         .frame(maxWidth: .infinity)
@@ -149,17 +163,6 @@ struct MonthCodeView: View {
                     .strokeBorder(Theme.ink, lineWidth: Theme.Stroke.emphasis)
             }
         }
-    }
-
-    /// How much of the cell what went that day fills: against the day's limit, or against the
-    /// month's biggest day without a budget. Never all of it unless it is past the limit.
-    private func fill(_ day: MonthCode.Day) -> CGFloat {
-        guard day.input.payments > 0 else { return Theme.Space.none }
-        if let limit = code.limitPerDay, limit > 0 {
-            let share = NSDecimalNumber(decimal: day.input.variable / limit).doubleValue
-            return CGFloat(min(max(share, 0), 1))
-        }
-        return CGFloat(day.height)
     }
 
     private func opacity(_ day: MonthCode.Day) -> Double {
@@ -225,7 +228,7 @@ struct MonthCodeView: View {
         var parts = Calendar.current.dateComponents([.year, .month], from: month)
         parts.day = number
         let date = Calendar.current.date(from: parts) ?? month
-        let text = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+        let text = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated) // ds-allow: the month on top says its year
             .locale(Locale.current))
             .replacingOccurrences(of: ".", with: "")
         guard code.days[number - 1].kind == .today else { return text }
@@ -253,6 +256,7 @@ private struct DayCard: View {
     let limit: Decimal?
     let wholeMoney: (Decimal) -> String
 
+    @Environment(\.guideExample) private var guide
     private var hasPayments: Bool { day.kind != .future && day.input.payments > 0 }
 
     var body: some View {
@@ -294,7 +298,7 @@ private struct DayCard: View {
         guard let limit else { return DottedLine(said) }
         let over = day.input.variable - limit
         let judged = Text(judgement(over))
-            .foregroundStyle(over > 0 ? Theme.danger : Theme.good)
+            .foregroundStyle(over > 0 ? (guide ? Theme.guideOver : Theme.danger) : Theme.good)
         return DottedLine(said + [judged])
     }
 
@@ -327,5 +331,18 @@ private struct DayCard: View {
             parts.append(String(localized: "el más grande: \(name)"))
         }
         return parts
+    }
+}
+
+extension MonthCode {
+    /// How much of its cell what went that day fills: against the day's limit, or against the
+    /// month's biggest day without a budget. Never all of it unless it is past the limit.
+    func share(of day: Day) -> CGFloat {
+        guard day.input.payments > 0 else { return Theme.Space.none }
+        if let limit = limitPerDay, limit > 0 {
+            let share = NSDecimalNumber(decimal: day.input.variable / limit).doubleValue
+            return CGFloat(min(max(share, 0), 1))
+        }
+        return CGFloat(day.height)
     }
 }

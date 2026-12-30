@@ -1,51 +1,50 @@
+import CentavoCore
 import CoreData
 import Foundation
 
-/// Whether iCloud is still bringing the expenses down. A restore made before it ends replaces only
-/// what already arrived: the rest comes down later, next to the restored ones, and every expense
-/// shows twice (2026-12-23). Without iCloud (a free account, signed out) there is nothing to wait for.
+/// What iCloud says of the expenses it brings, for whoever is about to replace them or compare with
+/// them: `CloudArrival` tells what it means (2026-12-23; with an answer for «it can't be known»
+/// since 2026-12-26).
 enum CloudImport {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var observer: (any NSObjectProtocol)?
-    nonisolated(unsafe) private static var syncs = false
-    nonisolated(unsafe) private static var imported = false
-    /// Imports started and not yet ended: a first download can come in several.
-    nonisolated(unsafe) private static var running: Set<UUID> = []
+    nonisolated(unsafe) private static var arrival: CloudArrival?
 
     /// Before the store opens, so its first events are heard (`Store.open`).
     static func watch() {
         lock.lock()
         defer { lock.unlock() }
         guard observer == nil else { return }
+        arrival = CloudArrival(since: .now)
         observer = NotificationCenter.default.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: nil
         ) { note in
             let key = NSPersistentCloudKitContainer.eventNotificationUserInfoKey
             guard let event = note.userInfo?[key] as? NSPersistentCloudKitContainer.Event else { return }
-            let isImport = event.type == .import
-            // A signed-out phone fails the setup: nothing syncs, so there is nothing to wait for.
-            guard isImport || event.succeeded else { return }
-            record(event.identifier, isImport: isImport, ended: event.endDate != nil, succeeded: event.succeeded)
+            hear(event.type, event.identifier, ended: event.endDate != nil, succeeded: event.succeeded)
         }
     }
 
-    private static func record(_ id: UUID, isImport: Bool, ended: Bool, succeeded: Bool) {
+    private static func hear(_ type: NSPersistentCloudKitContainer.EventType, _ id: UUID, ended: Bool, succeeded: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        syncs = true
-        guard isImport else { return }
-        if !ended {
-            running.insert(id)
-        } else {
-            running.remove(id)
-            if succeeded { imported = true }
+        switch type {
+        case .setup: if ended { arrival?.setUp(succeeded: succeeded, at: .now) }
+        case .import: arrival?.round(id, ended: ended, succeeded: succeeded, at: .now)
+        case .export: break
+        @unknown default: break
         }
     }
 
-    /// iCloud syncs in this launch and has not finished bringing things down.
-    static var isPending: Bool {
+    static var state: CloudArrival.State {
+        #if DEBUG
+        if let asked = DemoData.cloudArrival { return asked }
+        #endif
         lock.lock()
         defer { lock.unlock() }
-        return syncs && (!imported || !running.isEmpty)
+        return arrival?.state(hasAccount: FileManager.default.ubiquityIdentityToken != nil, now: .now) ?? .noCloud
     }
+
+    /// Something may still come down.
+    static var isPending: Bool { state == .coming || state == .unknown }
 }

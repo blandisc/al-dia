@@ -42,7 +42,7 @@ public enum StoreTrouble: Equatable, Sendable {
     }
 
     public var title: String {
-        String(localized: "Al día no pudo abrir tus gastos", bundle: .main,
+        String(localized: "Spendiem no pudo abrir tus gastos", bundle: .main,
                comment: "Título de la pantalla cuando el almacén de gastos no abre")
     }
 
@@ -50,10 +50,10 @@ public enum StoreTrouble: Equatable, Sendable {
     public var explanation: String {
         switch self {
         case .noSpace:
-            String(localized: "El iPhone casi no tiene espacio libre, y sin espacio Al día no puede abrir tus gastos. Libera espacio en Ajustes › General › Almacenamiento del iPhone y toca «Intentar otra vez». Tus gastos deberían seguir en este iPhone. No desinstales la app: perderías tus gastos.",
+            String(localized: "El iPhone casi no tiene espacio libre, y sin espacio Spendiem no puede abrir tus gastos. Libera espacio en Ajustes › General › Almacenamiento del iPhone y toca «Intentar otra vez». Tus gastos deberían seguir en este iPhone. No desinstales la app: perderías tus gastos.",
                    bundle: .main, comment: "Pantalla de error al abrir los gastos: el iPhone no tiene espacio")
         case .unknown:
-            String(localized: "Tus gastos deberían seguir en este iPhone. Toca «Intentar otra vez». Si sigue igual, cierra Al día por completo y ábrela otra vez, o reinicia el iPhone. No desinstales la app: perderías tus gastos.",
+            String(localized: "Tus gastos deberían seguir en este iPhone. Toca «Intentar otra vez». Si sigue igual, cierra Spendiem por completo y ábrela otra vez, o reinicia el iPhone. No desinstales la app: perderías tus gastos.",
                    bundle: .main, comment: "Pantalla de error al abrir los gastos: causa desconocida")
         }
     }

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CentavoCore
 
-/// «Al día no pudo abrir tus gastos» (2026-11-11): la causa cuando se sabe, sin prometer lo que
+/// «Spendiem no pudo abrir tus gastos» (2026-11-11): la causa cuando se sabe, sin prometer lo que
 /// no se sabe, y qué archivos van en la copia de salida.
 @Suite("La base de gastos no abre")
 struct StoreTroubleTests {
@@ -37,7 +37,7 @@ struct StoreTroubleTests {
     @Test("Ningún texto promete que no se perdió nada, y todos piden no desinstalar")
     func theWordsPromiseNothing() {
         for trouble in [StoreTrouble.noSpace, .unknown] {
-            #expect(trouble.title == "Al día no pudo abrir tus gastos")
+            #expect(trouble.title == "Spendiem no pudo abrir tus gastos")
             #expect(!trouble.explanation.contains("no se borró nada"))
             #expect(!trouble.explanation.contains("siguen guardados"))
             #expect(trouble.explanation.contains("deberían seguir en este iPhone"))

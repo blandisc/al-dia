@@ -1,6 +1,6 @@
 import Foundation
 
-/// Everything Al día keeps, as one file: every expense with every field, and every setting.
+/// Everything Spendiem keeps, as one file: every expense with every field, and every setting.
 ///
 /// Amounts travel as text, never as JSON numbers: `JSONDecoder` reads a `Decimal` through
 /// `Double`, so `0.1` would come back as `0.1000000000000000512` and every restore would
@@ -13,7 +13,7 @@ public struct BackupPayload: Codable, Equatable, Sendable {
 
     public var format: Int
     public var createdAt: Date
-    /// Which build wrote it («Al día 0.1.0 · compilación 312 · 59f8d9e»), for tracing.
+    /// Which build wrote it («Spendiem 0.1.0 · compilación 312 · 59f8d9e»), for tracing.
     public var writtenBy: String
     public var expenses: [BackupExpense]
     public var settings: [String: BackupSetting]
@@ -270,11 +270,11 @@ public enum BackupNumber {
 }
 
 public enum BackupError: Error, Equatable, Sendable {
-    /// Not an Al día backup at all.
+    /// Not a Spendiem backup at all.
     case notABackup
     /// The password doesn't open it (in a version-1 file, also a file changed after it was written).
     case wrongPassword
-    /// Written by a newer Al día.
+    /// Written by a newer Spendiem.
     case newerFormat
     /// Cut short, changed after it was written, or opened but what's inside doesn't read.
     case damaged
@@ -283,10 +283,13 @@ public enum BackupError: Error, Equatable, Sendable {
 }
 
 /// Which backup files to keep: the newest 30 days, plus the newest file of every month for
-/// good. Names that aren't Al día backups are never touched.
+/// good. Names that aren't Spendiem backups are never touched.
 public enum BackupRetention {
-    public static let prefix = "al-dia-"
-    static let fileExtension = "aldia"
+    public static let prefix = "spendiem-"
+    static let fileExtension = "spendiem"
+    /// How the names were until 2026-12-26, with the app's old name. Those files are seen, opened,
+    /// listed and trimmed the same as today's, and never renamed.
+    private static let earlier = (prefix: "al-dia-", fileExtension: "aldia") // nombre-viejo
     static let dailyKept = 30
 
     /// The calendar every name is written with: always Gregorian, on this phone's clock. A phone
@@ -334,14 +337,22 @@ public enum BackupRetention {
         "\(prefix)reemplazado-\(stamp(date, timeZone: timeZone, withTime: true)).\(fileExtension)"
     }
 
-    static let asidePrefix = "al-dia-aparte-"
+    /// What is between a backup's prefix (and `kind`, «aparte-») and its extension, or `nil` when it
+    /// isn't one. Both ends are of the same time: a mix of the two was never written.
+    static func middle(of name: String, kind: String = "") -> Substring? {
+        for one in [(prefix: prefix, fileExtension: fileExtension), earlier]
+        where name.hasPrefix(one.prefix + kind) && name.hasSuffix(".\(one.fileExtension)") {
+            return name.dropFirst(one.prefix.count + kind.count).dropLast(one.fileExtension.count + 1)
+        }
+        return nil
+    }
+
     /// How many apart files stay: the newest ones.
     static let asideKept = 5
 
     /// «2026-03-07T210500» in an apart file's name, or `nil` for any other file.
     public static func asideStamp(of name: String) -> String? {
-        guard name.hasPrefix(asidePrefix), name.hasSuffix(".\(fileExtension)") else { return nil }
-        let stamp = name.dropFirst(asidePrefix.count).dropLast(fileExtension.count + 1)
+        guard let stamp = middle(of: name, kind: "aparte-") else { return nil }
         let halves = stamp.split(separator: "T", omittingEmptySubsequences: false)
         guard stamp.count == 17, halves.count == 2, halves[1].count == 6, halves[1].allSatisfy(\.isNumber),
               day(of: "\(prefix)\(halves[0]).\(fileExtension)") != nil else { return nil }
@@ -363,15 +374,12 @@ public enum BackupRetention {
         return asides.dropFirst(keeping == nil ? asideKept : asideKept - 1).map(\.name)
     }
 
-    /// Any file Al día wrote: daily, apart, or before a restore.
-    public static func isBackupFile(_ name: String) -> Bool {
-        name.hasPrefix(prefix) && name.hasSuffix(".\(fileExtension)")
-    }
+    /// Any file the app wrote: daily, apart, or before a restore.
+    public static func isBackupFile(_ name: String) -> Bool { middle(of: name) != nil }
 
     /// The day in a backup's name, or `nil` for any other file.
     public static func day(of name: String) -> String? {
-        guard name.hasPrefix(prefix), name.hasSuffix(".\(fileExtension)") else { return nil }
-        let day = name.dropFirst(prefix.count).dropLast(fileExtension.count + 1)
+        guard let day = middle(of: name) else { return nil }
         let pieces = day.split(separator: "-")
         guard day.count == 10, pieces.count == 3,
               pieces.allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return nil }
@@ -386,23 +394,24 @@ public enum BackupRetention {
         return year <= calendar().component(.year, from: now) + 1
     }
 
-    /// The newest daily file, by the day in its name.
+    /// The newest daily file, by the day in its name. A day may have two, one with each name (the day
+    /// of the change, or two iPhone and one not updated yet): then, the one with today's name.
     public static func newestDaily(_ names: [String], now: Date = .now) -> String? {
         names.compactMap { name in day(of: name).map { (name: name, day: $0) } }
             .filter { isPlausible($0.day, now: now) }
-            .max { $0.day < $1.day }?.name
+            .max { $0.day != $1.day ? $0.day < $1.day : !$0.name.hasPrefix(prefix) && $1.name.hasPrefix(prefix) }?.name
     }
 
-    /// The names to delete, from everything in the folder.
+    /// The names to delete, from everything in the folder. It counts days, not files: a day may have
+    /// two, one with each name (`newestDaily`), and they stay or go together.
     public static func toDelete(_ names: [String], now: Date = .now) -> [String] {
         let backups = names.compactMap { name in day(of: name).map { (name: name, day: $0) } }
             .filter { isPlausible($0.day, now: now) }
             .sorted { $0.day > $1.day }
-        var keep = Set(backups.prefix(dailyKept).map(\.name))
+        let days = Set(backups.map(\.day)).sorted(by: >)
+        var keep = Set(days.prefix(dailyKept))
         var monthsSeen = Set<String>()
-        for backup in backups where monthsSeen.insert(String(backup.day.prefix(7))).inserted {
-            keep.insert(backup.name)
-        }
-        return backups.map(\.name).filter { !keep.contains($0) }
+        for day in days where monthsSeen.insert(String(day.prefix(7))).inserted { keep.insert(day) }
+        return backups.filter { !keep.contains($0.day) }.map(\.name)
     }
 }

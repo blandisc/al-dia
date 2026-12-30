@@ -102,7 +102,7 @@ struct ChargeRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var metaParts: [Text] {
-        saysDay ? [Text(SubscriptionWords.listDay(item.date)), Text(item.ruleText)] : [Text(item.ruleText)]
+        saysDay ? [Text(SubscriptionWords.listDay(item.date, underItsMonth: true)), Text(item.ruleText)] : [Text(item.ruleText)]
     }
 
     private var amount: some View {
@@ -116,7 +116,8 @@ struct ChargeRow: View {
 
     var body: some View {
         Button(action: open) {
-            ExpenseRowLayout(name: item.name, tile: CategoryIconTile(icon: item.icon, color: item.tint)) {
+            ExpenseRowLayout(name: item.name, tile: CategoryIconTile(icon: item.icon, color: item.tint),
+                             amountHasNote: item.statusText != nil) {
                 ExpenseMetaText(parts: metaParts)
             } amount: {
                 amount

@@ -7,7 +7,10 @@ import XCTest
 /// (2026-12-24). What was there comes back at the end. The bundle's `NSPrincipalClass`.
 @objc(CleanSettings)
 final class CleanSettings: NSObject, XCTestObservation {
-    private static let keys = [Subscription.key, Subscription.dismissedKey, FixedPlan.key, FixedPlan.removedKey, PairedSave.journalKey, AllowanceMode.key]
+    private static let keys = [Subscription.key, Subscription.dismissedKey, FixedPlan.key, FixedPlan.removedKey, PairedSave.journalKey, AllowanceMode.key,
+                               ReminderChoice.key, AnsweredCharges.key,
+                               // What a test sets aside, the app of the simulator took for missed, and wrote it down (2026-12-25).
+                               SetAside.key, RecurringExpenses.retiredKey]
     private var before: [String: Any] = [:]
 
     override init() {

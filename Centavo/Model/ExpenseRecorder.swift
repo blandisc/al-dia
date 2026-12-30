@@ -41,10 +41,6 @@ enum ExpenseRecorder {
         // time lost thousands written with «'» or a thin space. Usually just the amount;
         // `CaptureText` also finds it when the whole payment came.
         guard let parsed = amount ?? CaptureText.amount(in: amountText) else { return .unreadable }
-        // The automation is alive, whatever happens to this payment after (a duplicate, or
-        // deleted later by hand).
-        WalletWatch.noteArrival(now)
-
         let name = merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sent = name.isEmpty ? Expense.noMerchant : String(name.prefix(maxMerchantLength))
         // A merchant renamed by hand comes back with its new name (`MerchantRules`: the rule
@@ -91,6 +87,8 @@ enum ExpenseRecorder {
         if repeated { expense.maybeRepeated = true }
         context.insert(expense)
         do { try context.save() } catch { context.rollback(); throw error }
+        // A zero or a failed save is not evidence of a recorded payment.
+        WalletWatch.noteArrival(now)
         saved?(expense)
         return repeated ? .maybeRepeated(merchant: merchantName) : .saved(merchant: merchantName)
     }

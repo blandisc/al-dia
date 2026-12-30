@@ -3,14 +3,14 @@ import Testing
 @testable import CentavoCore
 
 @Suite struct WalletNoticeTests {
-    /// The notification exactly as the owner's iPhone showed it.
+    /// The notification with its three lines, as iOS 27 hands it over.
     @Test func readsCardMerchantAndAmount() throws {
-        let notice = try #require(WalletNotice.parse("American Express México\nGoogle\nMXN 319.00"))
+        let notice = try #require(WalletNotice.parse("American Express México\nGoogle\nMXN 120.00"))
         #expect(notice.card == "American Express México")
         #expect(notice.merchant == "Google")
-        #expect(notice.amount.value == 319)
+        #expect(notice.amount.value == 120)
         #expect(notice.amount.currencyMarker == "MXN")
-        #expect(notice.amountText == "MXN 319.00")
+        #expect(notice.amountText == "MXN 120.00")
     }
 
     @Test func worksWithoutTheTitle() throws {
@@ -21,10 +21,10 @@ import Testing
     }
 
     @Test func merchantAndAmountOnOneLine() throws {
-        let notice = try #require(WalletNotice.parse("BBVA\nGoogle MXN 1,319.00"))
+        let notice = try #require(WalletNotice.parse("BBVA\nGoogle MXN 1,120.00"))
         #expect(notice.card == "BBVA")
         #expect(notice.merchant == "Google")
-        #expect(notice.amount.value == 1319)
+        #expect(notice.amount.value == 1120)
     }
 
     @Test func spacesAndBlankLinesDoNotMatter() throws {
@@ -66,10 +66,10 @@ import Testing
     /// Atajos can hand over the app's name first: the bank must stay the card, and the
     /// concept above the amount the merchant (the owner's first notice saved the bank).
     @Test func anExtraFirstLineDoesNotShiftTheMerchant() throws {
-        let notice = try #require(WalletNotice.parse("Wallet\nAmerican Express México\nGoogle\nMXN 319.00"))
+        let notice = try #require(WalletNotice.parse("Wallet\nAmerican Express México\nGoogle\nMXN 120.00"))
         #expect(notice.merchant == "Google")
         #expect(notice.card == "American Express México")
-        #expect(notice.amount.value == 319)
+        #expect(notice.amount.value == 120)
     }
 
     @Test func anyLinesAboveTheCardAreIgnored() throws {
@@ -137,7 +137,7 @@ import Testing
     }
 
     @Test func cardWordsAndDigitsMarkTheCard() throws {
-        let notice = try #require(WalletNotice.parse("Tarjeta de crédito •••• 1234\nGoogle\nMXN 319.00"))
+        let notice = try #require(WalletNotice.parse("Tarjeta de crédito •••• 1234\nGoogle\nMXN 120.00"))
         #expect(notice.merchant == "Google")
         #expect(notice.card == "Tarjeta de crédito •••• 1234")
     }
@@ -161,10 +161,10 @@ import Testing
 
     /// What arrives with «Comercio» connected to the subtitle: title, body, then the subtitle.
     @Test func theSubtitleAfterTheAmountIsTheMerchant() throws {
-        let notice = try #require(WalletNotice.parse("American Express México\nMXN 205.00\nDidi Mobility Mexico"))
-        #expect(notice.merchant == "Didi Mobility Mexico")
+        let notice = try #require(WalletNotice.parse("American Express México\nMXN 130.00\nTienda Inventada Mexico"))
+        #expect(notice.merchant == "Tienda Inventada Mexico")
         #expect(notice.card == "American Express México")
-        #expect(notice.amount.value == 205)
+        #expect(notice.amount.value == 130)
     }
 
     /// The app saves `amountText` and reads it again: it has to be the whole figure.

@@ -2,7 +2,7 @@ import AppIntents
 import CentavoCore
 import Foundation
 
-/// «Anota esto en Al día»: Siri asks what was spent and one sentence does the rest, «230 de
+/// «Anota esto en Spendiem»: Siri asks what was spent and one sentence does the rest, «230 de
 /// unos tacos ayer, en efectivo». Apple doesn't let the phrase that starts Siri carry free
 /// text, so it is two steps: the phrase, then the sentence.
 ///

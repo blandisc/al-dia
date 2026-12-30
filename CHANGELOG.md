@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- **Guía viva: «Cómo usar Spendiem».** Busca lo que quieres hacer, pruébalo ahí mismo y ve cómo cambia lo que puedes gastar. Se abre desde Hoy, en «···», y desde Ajustes.
+- La guía para conectar Wallet usa el nombre exacto de cada botón de Atajos y avisa que dejes un solo atajo activo, para que un pago no se anote dos veces.
 - **«Se repite» en la hoja del gasto, a la vista.** Dices cada cuándo y cómo se anota: cuando llegue tu pago de Wallet, o solo. Una línea te enseña los próximos cobros.
 - **Una sola lista, «Cobros»,** en vez de «Gastos fijos» y suscripciones por separado. Cada uno dice «Se anota solo» o «Espera tu pago»; lo que ya tenías se queda como estaba. Al editar uno que espera, también puedes pedir que se anote solo.
 - Si un cobro se anotó solo y también llegó de Wallet, Spendiem pregunta si es el mismo pago.

@@ -28,7 +28,7 @@ struct StoreErrorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xl) {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Text("Al día")
+                    Text("Spendiem")
                         .font(.ticket(.footnoteStrong))
                         .tracking(Theme.Tracking.title)
                         .textCase(.uppercase)
@@ -101,7 +101,7 @@ struct StoreErrorView: View {
         String(localized: "No se pudo guardar la copia. Tus datos siguen donde estaban. Intenta otra vez.")
     }
     static var nothingToCopyText: String {
-        String(localized: "No se encontraron archivos de Al día para copiar.")
+        String(localized: "No se encontraron archivos de Spendiem para copiar.")
     }
     static var copyNotMadeText: String {
         String(localized: "No se pudo preparar la copia. Tus datos siguen donde estaban. Si el iPhone no tiene espacio, libera un poco e intenta otra vez.")
@@ -146,7 +146,7 @@ enum StoreFiles {
         [Store.url.deletingLastPathComponent(), MoneyStore.url.deletingLastPathComponent()]
     }
 
-    /// Copies them, untouched, into a new folder in the temporary directory («Al día - copia de
+    /// Copies them, untouched, into a new folder in the temporary directory («Spendiem - copia de
     /// datos 2026-11-11T214000») and returns it, or `nil` when there's no file to copy. On the
     /// phone's own disk a copy takes no extra room until one of the two changes, so it works
     /// with the phone full. All or nothing: a folder with only some files is never handed over.
@@ -154,7 +154,7 @@ enum StoreFiles {
                         now: Date = AppClock.now) throws -> URL? {
         guard !files.isEmpty else { return nil }
         let manager = FileManager.default
-        let folder = parent.appending(path: "Al día - copia de datos " + BackupRetention.stamp(now, withTime: true))
+        let folder = parent.appending(path: "Spendiem - copia de datos " + BackupRetention.stamp(now, withTime: true))
         try? manager.removeItem(at: folder)
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)

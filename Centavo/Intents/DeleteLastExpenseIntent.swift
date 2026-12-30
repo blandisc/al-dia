@@ -2,7 +2,7 @@ import AppIntents
 import CentavoCore
 import Foundation
 
-/// «Borra el último gasto en Al día»: for the coffee told to Siri twice, or a payment logged by
+/// «Borra el último gasto en Spendiem»: for the coffee told to Siri twice, or a payment logged by
 /// mistake. Siri says which one it is and asks before deleting it; a fixed expense is never
 /// the one (see `ExpenseRecorder.lastLogged`).
 struct DeleteLastExpenseIntent: AppIntent {
@@ -32,12 +32,15 @@ struct DeleteLastExpenseIntent: AppIntent {
             return .result(dialog: "No hay gastos que borrar.")
         }
         // The only payment of a charge that waits takes it along, as in the app.
-        let charge = RepeatSwitch.onlyPaid(by: expense, in: context)
-        let gone = PairedSave.Row(expense)
-        context.delete(expense)
+        let taken = RecurringExpenses.Deletion(expense, in: context)
+        let charge = RepeatSwitch.onlyPaid(by: taken.expense, in: context), gone = PairedSave.Row(taken.expense)
+        context.delete(taken.expense)
         // The context is the screens' too: a delete left pending would go out with the next save.
         do {
-            try PairedSave.save(context, gone: gone) { if let charge { SubscriptionBook.remove(charge.id) } }
+            try PairedSave.save(context, gone: gone) {
+                if let charge { SubscriptionBook.remove(charge.id) }
+                taken.settle()
+            }
         } catch {
             context.rollback()
             throw error
@@ -64,7 +67,8 @@ struct DeleteLastExpenseIntent: AppIntent {
                           comment: "Siri: the expense to delete, from yesterday, e.g. «$89.00 en Oxxo, de ayer»")
         }
         // In the iPhone's language, as `QuickExpense.spokenDay` says it: it is only said.
-        let day = expense.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(.current))
+        let day = expense.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(.current)
+            .sayingYear(of: expense.date, now: now))
         return String(localized: "\(money) en \(name), del \(day)",
                       comment: "Siri: the expense to delete, from an earlier day, e.g. «$89.00 en Oxxo, del viernes 16 de oct.»")
     }

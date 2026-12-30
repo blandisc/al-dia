@@ -80,7 +80,7 @@ import Testing
         #expect(!PendingPayments.isSettled(notice, among: [["Oxxo"]], paired: paired, at: Self.now))
         #expect(PendingPayments.isSettled(notice, among: [["Oxxo"], ["OXXO ROBLE"]], paired: paired, at: Self.now))
         #expect(!PendingPayments.isSettled(notice, among: [["Google"]], paired: [], at: Self.now))
-        let figure = PendingPayment(kind: .unread, text: "Oxxo 319", date: Self.now)
+        let figure = PendingPayment(kind: .unread, text: "Oxxo 120", date: Self.now)
         #expect(!PendingPayments.isSettled(figure, among: [["Oxxo"]], paired: [], at: Self.now))
     }
 

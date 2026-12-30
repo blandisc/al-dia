@@ -11,7 +11,9 @@ import XCTest
 final class RestoreSafetyTests: XCTestCase {
     private let password = "prueba-clave"
     private let keys = [DailyBackup.folderKey, DailyBackup.folderNameKey, DailyBackup.asideKey,
-                        DailyBackup.restoredKey, DailyBackup.laterKey]
+                        DailyBackup.restoredKey, DailyBackup.laterKey,
+                        // Lo que dijo otra prueba no cuenta en ésta.
+                        AnsweredCharges.key, SetAside.key, RecurringExpenses.retiredKey]
     private var saved: [String: Any] = [:]
     private var folder: URL!
     private var documents: URL!
@@ -24,7 +26,7 @@ final class RestoreSafetyTests: XCTestCase {
             defaults.removeObject(forKey: key)
         }
         let base = FileManager.default.temporaryDirectory.appending(path: "restaurar-\(UUID().uuidString)")
-        folder = base.appending(path: "Al día")
+        folder = base.appending(path: "Spendiem")
         documents = base.appending(path: "Documentos")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
@@ -54,6 +56,41 @@ final class RestoreSafetyTests: XCTestCase {
 
     private func merchants(_ container: ModelContainer) throws -> [String] {
         try ModelContext(container).fetch(FetchDescriptor<Expense>(sortBy: [SortDescriptor(\.date)])).map(\.merchant)
+    }
+
+    /// Los cobros vuelven con su mismo id: «Avisarme antes» sigue como estaba en cada uno.
+    func testRestoringKeepsTheNoticeOfEachCharge() throws {
+        let before = DailyBackup.Settings.current()
+        defer { DailyBackup.Settings.restore(before) }
+        let one = Subscription(name: "Nube", icon: "cloud", color: 1, terms: .init(from: at(1, 9), amount: 100, currency: "MXN", first: at(1, 9)))
+        var settings = before
+        settings[Subscription.key] = .text(Subscription.encode([one], keepingUnreadFrom: ""))
+        settings[ReminderChoice.key] = .text(ReminderChoice.setting(one.id.uuidString, to: true, in: "", now: at(2, 9)))
+        DailyBackup.Settings.restore(settings)
+        let back = try XCTUnwrap(SubscriptionBook.saved.first { $0.name == "Nube" })
+        XCTAssertEqual(back.id, one.id)
+        XCTAssertEqual(ReminderBook.choice(back.id.uuidString), true)
+    }
+
+    /// El respaldo es de antes de que empezara, y su primer cobro se borró después: vuelve y empieza.
+    func testAPlanTheBackupBringsStartsEvenIfItsFirstChargeWasDeleted() throws {
+        let before = DailyBackup.Settings.current(), plans = FixedPlan.saved
+        defer { DailyBackup.Settings.restore(before); FixedPlan.save(plans) }
+        let plan = FixedPlan(merchant: "Gym", amount: "500", currency: "MXN", category: nil, rule: nil, firstDate: at(10, 9))
+        FixedPlan.save([plan])
+        let payload = BackupPayload(createdAt: at(9, 9), writtenBy: "prueba", expenses: [], settings: DailyBackup.Settings.current(), money: nil)
+        let target = try phone([]), context = ModelContext(target)
+        _ = try RecurringExpenses.logDue(in: context, now: at(11, 9))
+        let first = try XCTUnwrap(context.fetch(FetchDescriptor<Expense>()).first)
+        RecurringExpenses.Deletion(first, in: context).settle()
+        context.delete(first)
+        try context.save()
+        try DailyBackup.restore(payload, into: target, money: nil)
+        _ = try RecurringExpenses.logDue(in: ModelContext(target), now: at(11, 9))
+        // Al restaurar se anota lo que ya tocaba hasta hoy; la serie es una.
+        let back = try ModelContext(target).fetch(FetchDescriptor<Expense>())
+        XCTAssertEqual(back.filter { $0.repeatsMonthly == true }.map(\.merchant), ["Gym"], "Se perdió la serie completa")
+        XCTAssertEqual(Set(back.map(\.date)).count, back.count, "Un cobro quedó dos veces")
     }
 
     /// The backup being restored: two expenses of another day.
@@ -89,7 +126,7 @@ final class RestoreSafetyTests: XCTestCase {
         let copy = try await DailyBackup.restoreKeepingCopy(backup, in: container.mainContext, password: password,
                                                             copyInto: folder, now: at(12, 21, 40), money: nil, settings: [:])
         let name = BackupRetention.safetyName(for: at(12, 21, 40))
-        XCTAssertEqual(copy, DailyBackup.SafetyCopy(name: name, folderName: "Al día"))
+        XCTAssertEqual(copy, DailyBackup.SafetyCopy(name: name, folderName: "Spendiem"))
         XCTAssertEqual(try files(in: folder), [name])
         let kept = try DailyBackup.read(folder.appending(path: name), password: password)
         XCTAssertEqual(kept.expenses.map(\.merchant).sorted(), ["Mío 1", "Mío 2", "Mío 3"], "La copia trae lo que había")
@@ -106,7 +143,7 @@ final class RestoreSafetyTests: XCTestCase {
         let copy = try await DailyBackup.restoreKeepingCopy(backup, in: container.mainContext, password: password,
                                                             now: at(12, 21, 40), money: nil, settings: [:])
         let name = try XCTUnwrap(copy?.name)
-        XCTAssertEqual(copy?.folderName, "Al día")
+        XCTAssertEqual(copy?.folderName, "Spendiem")
         XCTAssertEqual(try DailyBackup.read(folder.appending(path: name), password: password).expenses.map(\.merchant), ["Mío"])
         XCTAssertEqual(try merchants(container), ["Del respaldo 1", "Del respaldo 2"])
     }
@@ -278,8 +315,8 @@ final class RestoreSafetyTests: XCTestCase {
 
     func testTheQuestionSaysWhereTheCopyGoes() {
         let what = "Del 10 nov: 2 gastos."
-        XCTAssertTrue(BackupSettingsView.question(what, plan: .copyToFolder, folder: "Al día")
-            .hasSuffix("Antes se guarda una copia de lo actual en tu carpeta «Al día»."))
+        XCTAssertTrue(BackupSettingsView.question(what, plan: .copyToFolder, folder: "Spendiem")
+            .hasSuffix("Antes se guarda una copia de lo actual en tu carpeta «Spendiem»."))
         let asks = BackupSettingsView.question(what, plan: .askWhere, folder: nil)
         XCTAssertTrue(asks.contains("eliges la carpeta en Archivos"))
         XCTAssertTrue(asks.contains("Si no eliges ninguna, no se restaura nada."))
@@ -291,21 +328,19 @@ final class RestoreSafetyTests: XCTestCase {
 
     func testDoneSaysWhereTheCopyIsAndOffersToKeepBackingUp() {
         let summary = backup.summary
-        let copy = DailyBackup.SafetyCopy(name: "al-dia-antes-de-restaurar-2026-11-12T214000.aldia", folderName: "Al día")
+        let copy = DailyBackup.SafetyCopy(name: "spendiem-antes-de-restaurar-2026-11-12T214000.spendiem", folderName: "Spendiem")
         let plain = BackupSettingsView.done(RestoreOutcome(summary: summary, copy: copy, copyUsesSavedPassword: true,
                                                            offersSetUp: false, hasPassword: true))
-        XCTAssertEqual(plain, "Se restauraron 2 gastos y tus ajustes. Lo que había antes quedó en la carpeta «Al día», como «al-dia-antes-de-restaurar-2026-11-12T214000.aldia». Se abre con la contraseña del respaldo de este iPhone.")
+        XCTAssertEqual(plain, "Se restauraron 2 gastos y tus ajustes. Lo que había antes quedó en la carpeta «Spendiem», como «spendiem-antes-de-restaurar-2026-11-12T214000.spendiem». Se abre con la contraseña del respaldo de este iPhone.")
 
         let newPhone = BackupSettingsView.done(RestoreOutcome(summary: summary, copy: nil, copyUsesSavedPassword: false,
                                                               offersSetUp: true, hasPassword: false))
         XCTAssertTrue(newPhone.hasPrefix("Se restauraron 2 gastos y tus ajustes. Este iPhone estaba vacío: no había nada que guardar antes."))
         XCTAssertTrue(newPhone.contains(BackupSetupReminder.text))
         XCTAssertTrue(newPhone.contains("guarda en este iPhone la contraseña con la que abriste este respaldo"))
-        for step in BackupSettingsView.automationSteps {
-            XCTAssertTrue(newPhone.contains(step), "La automatización también hay que crearla en el iPhone nuevo")
-        }
-        XCTAssertTrue(BackupSettingsView.setUpText(folder: "Al día", localOnly: false).contains("Respaldar Al día"))
-        XCTAssertTrue(BackupSettingsView.setUpText(folder: "Al día", localOnly: true).contains("solo en este iPhone"))
+        // Se hace solo desde CI-1: nadie arma una automatización.
+        for text in [newPhone, BackupSettingsView.setUpText(folder: "Spendiem", localOnly: false)] { XCTAssertFalse(text.contains("Atajos"), text) }
+        XCTAssertTrue(BackupSettingsView.setUpText(folder: "Spendiem", localOnly: true).contains("solo en este iPhone"))
     }
 
     /// Un respaldo de verdad de la 347 (24 dic 2026, un gasto de ejemplo), de antes de que hubiera
@@ -335,7 +370,7 @@ final class RestoreSafetyTests: XCTestCase {
     }
 }
 
-/// «Al día no pudo abrir tus gastos» (2026-11-11): reintentar sin abrir dos veces, la causa, y la
+/// «Spendiem no pudo abrir tus gastos» (2026-11-11): reintentar sin abrir dos veces, la causa, y la
 /// copia de los archivos tal cual.
 @MainActor
 final class StoreTroubleAppTests: XCTestCase {
@@ -380,7 +415,7 @@ final class StoreTroubleAppTests: XCTestCase {
 
         let now = BackupRetention.calendar().date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 21, minute: 40))!
         let copy = try XCTUnwrap(StoreFiles.copyOut(found, to: base, now: now))
-        XCTAssertEqual(copy.lastPathComponent, "Al día - copia de datos 2026-11-12T214000")
+        XCTAssertEqual(copy.lastPathComponent, "Spendiem - copia de datos 2026-11-12T214000")
         let copied = try FileManager.default.contentsOfDirectory(atPath: copy.path(percentEncoded: false)).sorted()
         XCTAssertEqual(copied, stores.keys.sorted())
         for (name, text) in stores {

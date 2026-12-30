@@ -184,6 +184,8 @@ private struct CategoryLine: Identifiable {
 /// The month as one bar, a piece per category as wide as its share, and a line per
 /// category under it: its icon in its color, the amount and the share.
 private struct ShareBarChart: View {
+    @Environment(\.guideExample) private var guide
+    @Environment(\.guideCategoryTouch) private var guideTouch
     let lines: [CategoryLine]
     let money: (Decimal) -> String
     /// Tapping a line shows only its expenses in the list, as a block of the mosaic does.
@@ -265,7 +267,13 @@ private struct ShareBarChart: View {
         VStack(alignment: .leading, spacing: Theme.Space.none) {
             ForEach(shownLines) { line in
                 ShareBarLine(line: line, amount: money(line.share.amount))
-                    .opacity(selected == nil || isSelected(line) ? Theme.Opacity.visible : Theme.Opacity.unselected)
+                    .opacity(guide || selected == nil || isSelected(line) ? Theme.Opacity.visible : Theme.Opacity.unselected)
+                    .background {
+                        if guide && isSelected(line) {
+                            RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(Theme.raised)
+                        }
+                    }
+                    .guideTouch(guideTouch && line.key == "Transporte")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.linesSpace)) } action: {
                         lineFrames[line.key] = $0
                     }
@@ -498,6 +506,7 @@ private struct ShareMosaicChart: View {
 /// A mosaic block's color, selection ring, dimming and what VoiceOver says: the same tiled
 /// or stacked.
 private struct MosaicTileDress: ViewModifier {
+    @Environment(\.guideExample) private var guide
     let line: CategoryLine
     let isSelected: Bool
     let anySelected: Bool
@@ -531,7 +540,7 @@ private struct MosaicTileDress: ViewModifier {
             } preview: {
                 MosaicDetail(line: line, amount: money(line.share.amount))
             }
-            .opacity(!anySelected || isSelected ? Theme.Opacity.visible : Theme.Opacity.unselected)
+            .opacity(guide || !anySelected || isSelected ? Theme.Opacity.visible : Theme.Opacity.unselected)
             .animation(Theme.Motion.animation(Theme.Motion.select, reduceMotion: reduceMotion),
                        value: isSelected || anySelected)
             .accessibilityElement(children: .ignore)
@@ -544,6 +553,7 @@ private struct MosaicTileDress: ViewModifier {
 
 /// What pressing and holding a mosaic block shows: the whole category, nothing cut.
 private struct MosaicDetail: View {
+    @Environment(\.guideExample) private var guide
     let line: CategoryLine
     let amount: String
 
@@ -566,7 +576,7 @@ private struct MosaicDetail: View {
             if line.share.isRest {
                 Text("\(line.share.restCount) categorías")
                     .font(.ticket(.detail))
-                    .opacity(Theme.Opacity.onTileSecondary)
+                    .opacity(guide ? Theme.Opacity.visible : Theme.Opacity.onTileSecondary)
             }
             Text(amount)
                 .font(.ticket(.display))
@@ -576,7 +586,7 @@ private struct MosaicDetail: View {
             Text("\(line.percent) de lo gastado")
                 .font(.ticket(.detail))
                 .monospacedDigit()
-                .opacity(Theme.Opacity.onTileSecondary)
+                .opacity(guide ? Theme.Opacity.visible : Theme.Opacity.onTileSecondary)
         }
         .foregroundStyle(line.textColor)
         .padding(Theme.Space.l)
@@ -589,6 +599,7 @@ private struct MosaicDetail: View {
 /// A mosaic block in accessibility text sizes: icon and name over the amount and its share,
 /// all wrapping instead of shrinking.
 private struct MosaicStackedTile: View {
+    @Environment(\.guideExample) private var guide
     let line: CategoryLine
     let amount: String
 
@@ -615,7 +626,7 @@ private struct MosaicStackedTile: View {
             Text(line.percent)
                 .font(.ticket(.micro))
                 .monospacedDigit()
-                .opacity(Theme.Opacity.onTileSecondary)
+                .opacity(guide ? Theme.Opacity.visible : Theme.Opacity.onTileSecondary)
         }
         .foregroundStyle(line.textColor)
         .padding(Theme.Space.s)
@@ -630,6 +641,7 @@ private struct MosaicStackedTile: View {
 /// measured at its own size by `ViewThatFits` (no estimate of the text's width), so a name that
 /// does not fit across is not truncated: the next candidate is tried.
 private struct MosaicTile: View {
+    @Environment(\.guideExample) private var guide
     let line: CategoryLine
     let amount: String
 
@@ -678,6 +690,16 @@ private struct MosaicTile: View {
 
     private var hasSeveralWords: Bool { line.name.contains(" ") }
 
+    private var figureAndShare: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+            Text(amount).font(.ticket(.bodyStrong))
+            Text(line.percent).font(.ticket(.micro)).opacity(guide ? Theme.Opacity.visible : Theme.Opacity.onTileSecondary)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+    }
+
     var body: some View {
         ViewThatFits(in: [.horizontal, .vertical]) {
             // Icon and name on top, amount and share below.
@@ -692,11 +714,19 @@ private struct MosaicTile: View {
                 Text(line.percent)
                     .font(.ticket(.micro))
                     .monospacedDigit()
-                    .opacity(Theme.Opacity.onTileSecondary)
+                    .opacity(guide ? Theme.Opacity.visible : Theme.Opacity.onTileSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            // A block a little too low for the share: the amount still says more than an empty
+            // A block a little too low for three lines: the share next to the amount (2026-12-25).
+            VStack(alignment: .leading, spacing: Theme.Space.tileLine) {
+                nameRow
+                Spacer(minLength: Theme.Space.xxs)
+                figureAndShare
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            // Too narrow for that too: the amount still says more than an empty
             // block with a name (2026-12-23).
             VStack(alignment: .leading, spacing: Theme.Space.tileLine) {
                 nameRow

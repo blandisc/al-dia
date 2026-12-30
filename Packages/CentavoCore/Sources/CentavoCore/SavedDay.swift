@@ -13,6 +13,12 @@ public struct SavedDay: Codable, Hashable, Comparable, Sendable {
         text = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
+    /// One already said, «2026-12-15». `nil` if it isn't a day.
+    public init?(text: String) {
+        guard let parts = Self.parts(text), Self.date(parts, in: .current) != nil else { return nil }
+        self.text = text
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         text = try container.decode(String.self)

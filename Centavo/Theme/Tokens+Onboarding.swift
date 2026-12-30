@@ -91,7 +91,7 @@ extension Theme.Opacity {
 }
 
 extension Theme.Motion {
-    /// The welcome and «Cómo funciona»: the boleto filling, and a payment arriving.
+    /// The welcome and «Cómo usar Spendiem»: the boleto filling, and a payment arriving.
     enum Onboarding {
         /// A day's cell reaching its height, one day after the other.
         static func cell(_ number: Int, wait: Double = 0) -> Animation {

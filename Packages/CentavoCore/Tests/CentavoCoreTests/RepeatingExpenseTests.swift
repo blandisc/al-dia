@@ -119,7 +119,7 @@ struct RepeatingExpenseTests {
         #expect(Subscription.earlier(than: list[30], rule: .monthly, among: list, calendar: calendar).isEmpty)
     }
 
-    @Test("Ni otro comercio, ni otra moneda, ni lo que anotó Al día")
+    @Test("Ni otro comercio, ni otra moneda, ni lo que anotó Spendiem")
     func earlierOnesAreTheSameShop() {
         let usd = SubscriptionPayment(index: 2, date: at(11, 12), amount: 249, currency: "USD", merchant: "CINE NORTE")
         let list = [pay(1, at(11, 12), 249, "OTRO"), usd, pay(3, at(11, 12), fixed: true), pay(4, at(12, 12))]
@@ -163,9 +163,9 @@ struct RepeatingExpenseTests {
         #expect(next(.monthly, at(11, 28), after: at(12, 28)) == ["2027-01-28", "2027-02-28", "2027-03-28"], "Diciembre ya se pagó")
     }
 
-    // MARK: Lo que anotó Al día
+    // MARK: Lo que anotó Spendiem
 
-    @Test("Un gasto que anotó Al día paga un cobro solo si se dijo")
+    @Test("Un gasto que anotó Spendiem paga un cobro solo si se dijo")
     func aFixedOneIsNeverRecognizedByItself() {
         let copy = pay(0, at(12, 12), fixed: true), now = at(12, 24)
         let waiting = Subscription(name: "Cine Norte", icon: "tv", color: 0,

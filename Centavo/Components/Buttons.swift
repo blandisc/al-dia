@@ -113,6 +113,10 @@ struct PrimaryButtonLabel: View {
         .font(.ticket(.footnoteStrong))
         // Explicit: inside a prominent button the hierarchical styles follow the tint.
         .foregroundStyle(Theme.onBrass)
+        // Whole, in as many lines as it takes: with the largest type it read «Es el mismo…» on the
+        // button that decides which payment stays (2026-12-24).
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget)
         // The title rides with its button when the keyboard moves it.
         .geometryGroup()
@@ -144,11 +148,38 @@ struct SecondaryButton: View {
             Text(title)
                 .font(.ticket(.footnoteStrong))
                 .foregroundStyle(Theme.ink)
+                // In two lines, with large type: centred like the button over it, and not against it.
+                .multilineTextAlignment(.center)
+                .padding(.vertical, Theme.Space.xs)
         }
         // 44 pt the finger and VoiceOver can reach: a `.frame` inside a `.plain` label grew the
         // look but left only the 17 pt of text tappable (fourth QA round, 2026-11-19).
         .buttonStyle(.tapTarget)
         .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+/// A way out beside something that goes by itself: it can be tapped like any other and weighs less than
+/// the words over it (2026-12-26).
+struct QuietButton: View {
+    let title: LocalizedStringResource
+    let identifier: String
+    let action: () -> Void
+
+    init(_ title: LocalizedStringResource, identifier: String, action: @escaping () -> Void) {
+        self.title = title
+        self.identifier = identifier
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.ticket(.button))
+                .foregroundStyle(Theme.muted)
+        }
+        .buttonStyle(.tapTarget)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -165,11 +196,14 @@ struct LinkActionLabel: View {
     var alignment: Alignment = .center
     /// `false` for one beside other content (the undo bar), so it only takes its width.
     var fillsWidth = true
+    /// The answer that weighs less, beside the main one.
+    var isQuiet = false
 
     /// A literal: looked up in the catalog.
     init(_ title: LocalizedStringResource, systemImage: String? = nil, alignment: Alignment = .center,
-         fillsWidth: Bool = true) {
+         fillsWidth: Bool = true, isQuiet: Bool = false) {
         self.init(String(localized: title), systemImage: systemImage, alignment: alignment, fillsWidth: fillsWidth)
+        self.isQuiet = isQuiet
     }
 
     /// A title chosen at run time, shown as it is.
@@ -190,8 +224,10 @@ struct LinkActionLabel: View {
                 Text(title)
             }
         }
-        .font(.ticket(.footnoteStrong))
+        .font(.ticket(isQuiet ? .footnote : .footnoteStrong))
         .foregroundStyle(Theme.brass)
+        // On two lines (large text) a button centers them unless told.
+        .multilineTextAlignment(alignment == .leading ? .leading : .center)
         .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: Theme.Size.tapTarget, alignment: alignment)
         .contentShape(Rectangle())
     }
@@ -273,6 +309,7 @@ struct DestructiveRowButton: View {
         }
         .buttonStyle(.borderless)
         .accessibilityIdentifier(identifier ?? "")
+        .evenRow()
     }
 }
 

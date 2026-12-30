@@ -78,7 +78,7 @@ struct LockView: View {
         VStack(alignment: .leading, spacing: Theme.Space.widgetHair) {
             Caption(text: state.caption(at: entry.date), color: ink.lockCaption, style: .captionSmall)
             if state.isNeverOpened {
-                Caption(text: String(localized: "Abre Al día una vez"), color: ink.primary, style: .captionSmall,
+                Caption(text: String(localized: "Abre Spendiem una vez"), color: ink.primary, style: .captionSmall,
                         capitals: false)
                     .widgetAccentable()
             } else {
@@ -108,16 +108,16 @@ struct LockView: View {
     private var inline: some View {
         Group {
             switch state {
-            case .neverOpened: Text("Al día · ábrela una vez")
-            case .noBudget(let spent, _): Text("Al día · llevas \(money.whole(spent))")
-            case .overBudget: Text("Al día · te pasaste \(money.whole(state.figure))")
+            case .neverOpened: Text("Spendiem · ábrela una vez")
+            case .noBudget(let spent, _): Text("Spendiem · llevas \(money.whole(spent))")
+            case .overBudget: Text("Spendiem · te pasaste \(money.whole(state.figure))")
             case .fixedOverBudget:
                 if state.figure > 0 {
-                    Text("Al día · cobros de más \(money.whole(state.figure))")
+                    Text("Spendiem · cobros de más \(money.whole(state.figure))")
                 } else {
-                    Text("Al día · cobros: todo el presupuesto")
+                    Text("Spendiem · cobros: todo el presupuesto")
                 }
-            case .overToday, .normal: Text("Al día \(signed) hoy")
+            case .overToday, .normal: Text("Spendiem \(signed) hoy")
             }
         }
         .accessibilityLabel(spoken)

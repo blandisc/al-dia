@@ -14,7 +14,10 @@ enum SubscriptionBook {
         return .standard
     }()
 
-    static var stored: String { PairedSave.read(Subscription.key, from: defaults) }
+    /// The ones a backup brings, while its month is worked out before it is put in place (`BroughtMonth`).
+    @TaskLocal static var brought: String?
+
+    static var stored: String { brought ?? PairedSave.read(Subscription.key, from: defaults) }
     static var saved: [Subscription] { Subscription.decode(stored) }
 
     /// What was saved and didn't read as a list, kept before writing over it.
@@ -26,19 +29,102 @@ enum SubscriptionBook {
     }
 
     static func add(_ subscription: Subscription) {
-        var new = subscription
-        new.stamp(since: nil, now: AppClock.now)
-        save(saved + [new])
+        put(subscription, .payment)
     }
 
-    /// One removed a moment ago, back as a new one: what is deleted never returns under its id.
-    static func restore(_ subscription: Subscription) {
-        var again = subscription
-        again.id = UUID()
-        add(again)
+    /// One and the way the person chose for it, in place of what there was under its id: a charge keeps its id
+    /// whichever way it goes (`Subscription.way`), with what was said of each of its days.
+    static func put(_ one: Subscription, _ way: Subscription.Way, now: Date = AppClock.now) {
+        let all = Subscription.everyone(stored), old = all.first { $0.id == one.id }
+        var new = one
+        if let old {
+            new.marks = old.marks.merging(one.marks) { _, its in its }
+            (new.way, new.chosen, new.deleted, new.settled, new.changed) = (old.way, old.chosen, old.deleted, old.settled, old.changed)
+        }
+        new.choose(way, now: now)
+        new.stamp(since: old, now: now)
+        // It waits from now on, whatever day the other iPhone stopped it before.
+        if way == .payment { new.settled = max(new.settled ?? .distantPast, new.chosen ?? now) }
+        save(all.filter { $0.id != one.id } + [new])
+        // A version that knows of no way goes by «it stopped»: said of before, it turned this one off every day.
+        if way == .alone { RecurringExpenses.withdrawStop(one.id.uuidString) }
     }
 
-    static func remove(_ id: UUID) { change(id) { $0.delete() } }
+    /// The same of one that may have nothing here yet: written down by the app since always, its expense says what it is.
+    ///
+    /// - `said`: what it was before it stopped. Stopped, the expense no longer says how often it was charged, and one
+    ///   of each week was kept as one of each month (2026-12-26).
+    static func choose(_ way: Subscription.Way, for id: String?, like expense: Expense, said: Subscription.Terms? = nil, now: Date = AppClock.now) {
+        guard let id = id.flatMap(UUID.init(uuidString:)) else { return }
+        if var one = Subscription.everyone(stored).first(where: { $0.id == id }) {
+            // Written down by itself, it goes by its expense: its price there is the last one.
+            if way == .alone { (one.terms, one.name, one.counts) = ([terms(of: expense)], expense.shownName, expense.isUncounted ? false : nil) }
+            return put(one, way, now: now)
+        }
+        var one = Subscription(id: id, name: expense.shownName, merchants: [expense.merchant], icon: "", color: 0, terms: said ?? terms(of: expense))
+        one.counts = expense.isUncounted ? false : nil
+        put(one, way, now: now)
+    }
+
+    /// The same of one still to start.
+    static func choose(_ way: Subscription.Way, for plan: FixedPlan, now: Date = AppClock.now) {
+        let terms = terms(of: plan)
+        var one = Subscription.everyone(stored).first { $0.id == plan.id }
+        if way == .alone {
+            one?.terms = [terms]
+            one?.name = plan.merchant
+        }
+        var new = one ?? Subscription(id: plan.id, name: plan.merchant, icon: "", color: 0, terms: terms)
+        new.counts = plan.counts
+        put(new, way, now: now)
+    }
+
+    /// One the app writes down, corrected: its price, days and name as they are now, for the day its expense goes
+    /// missing. It chooses nothing: correcting it here took back what was chosen for it on the other iPhone (2026-12-26).
+    static func describe(_ id: String?, like expense: Expense, now: Date = AppClock.now) {
+        describe(id.flatMap(UUID.init(uuidString:)), name: expense.shownName, terms: terms(of: expense),
+                 counts: expense.isUncounted ? false : nil, now: now)
+    }
+
+    static func describe(_ plan: FixedPlan, now: Date = AppClock.now) {
+        describe(plan.id, name: plan.merchant, terms: terms(of: plan), counts: plan.counts, now: now)
+    }
+
+    private static func describe(_ id: UUID?, name: String, terms: Subscription.Terms, counts: Bool?, now: Date) {
+        let all = Subscription.everyone(stored)
+        guard let old = all.first(where: { $0.id == id }), old.way == .alone else { return }
+        var new = old
+        (new.name, new.terms, new.counts) = (name, [terms], counts)
+        guard new != old else { return }
+        new.stamp(since: old, now: now)
+        save(all.filter { $0.id != old.id } + [new])
+    }
+
+    private static func terms(of plan: FixedPlan) -> Subscription.Terms {
+        Subscription.Terms(from: Calendar.current.startOfDay(for: plan.firstDate), amount: plan.value, currency: plan.currency,
+                           rule: plan.repeatRule, first: plan.firstDate, day: plan.day)
+    }
+
+    static func terms(of one: Expense) -> Subscription.Terms {
+        let rule = one.rule, primary = CurrencyPreference.current
+        return Subscription.Terms(from: Calendar.current.startOfDay(for: one.date), amount: one.amount,
+                                  currency: CurrencyResolver.isoCode(for: one.currencyMarker, primary: primary) ?? primary,
+                                  rule: rule, first: one.date,
+                                  day: rule.kind == .months ? one.repeatDay ?? Calendar.current.component(.day, from: one.date) : nil)
+    }
+
+    /// Back after «Deshacer», the same one.
+    static func restore(_ subscription: Subscription) { put(subscription, .payment) }
+
+    static func remove(_ id: UUID) {
+        guard let one = saved.first(where: { $0.id == id }) else { return }
+        put(one, .none)
+    }
+
+    /// The way last chosen of each charge, by its id.
+    static var ways: [String: Subscription.Way] {
+        Subscription.everyone(stored).reduce(into: [:]) { all, one in if let way = one.way { all[one.id.uuidString] = way } }
+    }
 
     static func change(_ id: UUID, _ edit: (inout Subscription) -> Void) {
         save(saved.map { one in
@@ -82,14 +168,18 @@ enum SubscriptionBook {
     /// charge only when it was said so. Left out altogether, one that was both stayed unpaid and was
     /// set apart a second time (2026-12-24).
     static func payments(_ rows: [Expense], primary: String) -> [SubscriptionPayment] {
-        rows.enumerated().map { payment($1, index: $0, primary: primary) }
+        // Its expense may get here before what was chosen for it.
+        let repeating = (try? rows.first?.modelContext?.fetch(FetchDescriptor<Expense>(predicate: #Predicate { $0.repeatsMonthly == true }))) ?? []
+        let known = Set(ways.keys).union(repeating.compactMap(\.fixedID))
+        return rows.enumerated().map { payment($1, index: $0, primary: primary, known: known) }
     }
 
-    static func payment(_ row: Expense, index: Int = 0, primary: String) -> SubscriptionPayment {
-        SubscriptionPayment(index: index, date: row.date, amount: row.amount,
+    static func payment(_ row: Expense, index: Int = 0, primary: String, known: Set<String> = []) -> SubscriptionPayment {
+        let series = row.fixedOf ?? row.fixedID
+        return SubscriptionPayment(index: index, date: row.date, amount: row.amount,
                             currency: CurrencyResolver.isoCode(for: row.currencyMarker, primary: primary) ?? primary,
                             merchant: row.merchant, isSubscription: UserCatalog.same(row.category ?? "", category),
-                            isFixed: row.isFixed)
+                            isFixed: row.isFixed, series: series, isKept: series.map(known.contains) == true)
     }
 
     /// The app's own category, as stored.
@@ -299,17 +389,47 @@ enum SubscriptionWords {
         }
     }
 
-    /// «15 dic», inside a sentence.
-    static func shortDay(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current)).replacingOccurrences(of: ".", with: "")
+    /// «15 dic», inside a sentence; «3 ene 2027» when it is another year's.
+    static func shortDay(_ date: Date, now: Date = AppClock.now) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current).sayingYear(of: date, now: now))
+            .replacingOccurrences(of: ".", with: "")
     }
+
+    /// «20 oct 2027», always with it.
+    static func yearDay(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale.current)).replacingOccurrences(of: ".", with: "")
+    }
+
+    /// Without it, under a title that already says the year.
+    private static func bareDay(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current)) // ds-allow: the year is said beside it
+            .replacingOccurrences(of: ".", with: "")
+    }
+
+    /// The two charges after the one that is shown: «26 feb y 26 mar». Two of the same other year say
+    /// it once, at the end: «26 feb y 26 mar 2027».
+    static func following(_ rule: RepeatRule, anchor: Date, day: Int?, after date: Date, now: Date = AppClock.now,
+                          calendar: Calendar = .current) -> String {
+        let next = RecurringSchedule.upcoming(2, rule: rule, anchor: anchor, day: day, now: date, calendar: calendar)
+        let isYearly = ChargeReminders.isYearly(rule)
+        let texts = next.enumerated().map { index, one in
+            let isSaidLater = index + 1 < next.count && calendar.isDate(one, equalTo: next[index + 1], toGranularity: .year)
+            let text = isYearly ? yearDay(one) : isSaidLater ? bareDay(one) : shortDay(one, now: now)
+            return unbroken(text)
+        }
+        return texts.formatted(.list(type: .and).locale(Locale.current))
+    }
+
+    /// A date or an hour stays in one piece: «20 / oct 2029» was left in two lines.
+    static func unbroken(_ text: String) -> String { text.replacingOccurrences(of: " ", with: "\u{00A0}") }
 
     /// «Hoy», «Mañana», «28 dic»: in a list, without the weekday, or next to a long amount the line
     /// broke in two in some rows and not in others.
-    static func listDay(_ date: Date, now: Date = AppClock.now) -> String {
+    /// `underItsMonth`: the title of the list already says the month and its year.
+    static func listDay(_ date: Date, now: Date = AppClock.now, underItsMonth: Bool = false) -> String {
         let isNear = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now),
                                                      to: Calendar.current.startOfDay(for: date)).day.map { (0...1).contains($0) }
-        return isNear == true ? day(date, now: now) : shortDay(date)
+        return isNear == true ? day(date, now: now) : underItsMonth ? bareDay(date) : shortDay(date, now: now)
     }
 
     /// «Hoy», «Mañana», «vie 28 dic».
@@ -318,9 +438,21 @@ enum SubscriptionWords {
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
             return String(localized: "Mañana")
         }
-        let text = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale.current))
-            .replacingOccurrences(of: ".", with: "").replacingOccurrences(of: " de ", with: " ")
+        let text = weekday(date, now: now)
         return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// The same inside a sentence: «hoy», «mañana», «sáb 2 ene», each language with its own capitals.
+    static func dayInSentence(_ date: Date, now: Date = AppClock.now, calendar: Calendar = .current) -> String {
+        let said = day(date, now: now, calendar: calendar), full = weekday(date, now: now)
+        return said.lowercased() == full.lowercased() ? full : said.lowercased()
+    }
+
+    private static func weekday(_ date: Date, now: Date) -> String {
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale.current).sayingYear(of: date, now: now)
+        let text = date.formatted(style).replacingOccurrences(of: ".", with: "").replacingOccurrences(of: " de ", with: " ")
+        // With the year, Spanish puts a comma after the weekday: «dom, 3 ene 2027».
+        return Locale.current.language.languageCode == .spanish ? text.replacingOccurrences(of: ",", with: "") : text
     }
 
     /// «$499», «$2,399.50», «≈$640», «USD 16.00»: cents only when there are any, as a price is said.

@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// «¿Cuánto puedo gastar hoy en Al día?»: the main screen's big figure, out loud, and what
+/// «¿Cuánto puedo gastar hoy en Spendiem?»: the main screen's big figure, out loud, and what
 /// subscriptions took off it, if any. «Cuánto llevo» says the whole month; this is the short answer before paying.
 struct TodayIntent: AppIntent {
     static let title: LocalizedStringResource = "Cuánto puedo gastar hoy"

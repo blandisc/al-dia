@@ -16,6 +16,7 @@ enum PairedSave {
         var values: [String: String] = [:]
         /// A charge that came is left to write down once both are saved.
         var logsDue: Date?
+        var removals: [Removal] = []
     }
 
     @TaskLocal static var draft: Draft?
@@ -37,7 +38,7 @@ enum PairedSave {
         }
 
         /// Without what the store may add to the cents when it reads them back.
-        private static func text(_ amount: Decimal) -> String {
+        static func text(_ amount: Decimal) -> String {
             var amount = amount, rounded = Decimal()
             NSDecimalRound(&rounded, &amount, 4, .plain)
             return "\(rounded)"
@@ -57,6 +58,12 @@ enum PairedSave {
         let count: Int
     }
 
+    struct Removal: Codable {
+        let charge: String?
+        let row: String?
+        let days: Set<String>
+    }
+
     struct Journal: Codable {
         /// The settings as they were, and as they will be.
         let base: [String: String]
@@ -65,6 +72,7 @@ enum PairedSave {
         let after: Expected?
         /// One that is no longer there once saved.
         let gone: Expected?
+        var removals: [Removal]?
     }
 
     static let journalKey = "cambioPendiente"
@@ -97,11 +105,11 @@ enum PairedSave {
                         settle: @MainActor () -> Void) throws -> (journal: Journal?, logsDue: Date?) {
         let draft = Draft()
         $draft.withValue(draft) { settle() }
-        guard !draft.values.isEmpty else { return (nil, draft.logsDue) }
+        guard !draft.values.isEmpty || !draft.removals.isEmpty else { return (nil, draft.logsDue) }
         func expected(_ row: Row) throws -> Expected { Expected(row: row, count: try row.count(in: context)) }
         let base = Dictionary(uniqueKeysWithValues: draft.values.keys.map { ($0, stored($0)) })
         let journal = Journal(base: base, values: draft.values, after: try expense.map { try expected(Row($0)) },
-                              gone: try gone.map(expected))
+                              gone: try gone.map(expected), removals: draft.removals)
         SubscriptionBook.defaults.set(try JSONEncoder().encode(journal), forKey: journalKey)
         return (journal, draft.logsDue)
     }
@@ -125,12 +133,15 @@ enum PairedSave {
     private static func forget() { SubscriptionBook.defaults.removeObject(forKey: journalKey) }
 
     private static func defaults(for key: String) -> UserDefaults {
-        key == Subscription.key || key == Subscription.dismissedKey ? SubscriptionBook.defaults : .standard
+        [Subscription.key, Subscription.dismissedKey, ReminderChoice.key].contains(key) ? SubscriptionBook.defaults : .standard
     }
 
     private static func stored(_ key: String) -> String { defaults(for: key).string(forKey: key) ?? "" }
 
     private static func apply(_ journal: Journal, late: Bool) {
+        for removal in journal.removals ?? [] {
+            SetAside.forget(charge: removal.charge, row: removal.row, days: removal.days)
+        }
         // What was taken from a list goes before the list, as `FixedPlan.save` does.
         for key in journal.values.keys.sorted(by: { a, b in a == FixedPlan.removedKey && b != a }) {
             guard let text = journal.values[key] else { continue }
@@ -147,6 +158,8 @@ enum PairedSave {
         switch key {
         case Subscription.key, Subscription.dismissedKey: SubscriptionBook.join(mine: current, remote: text).local ?? current
         case FixedPlan.removedKey: FixedPlan.joinRemoved(current, text)
+        case ReminderChoice.key: ReminderChoice.join(current, text)
+        case AnsweredCharges.key: AnsweredCharges.join(current, text)
         case FixedPlan.key: FixedPlan.join(mine: current, remote: text, removed: FixedPlan.removed(stored(FixedPlan.removedKey)))
         default: text
         }

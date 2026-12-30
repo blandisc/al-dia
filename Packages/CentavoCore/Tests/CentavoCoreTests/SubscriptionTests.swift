@@ -44,6 +44,22 @@ import Testing
         #expect(charges([one], [], in: whole, now: at(2026, 12, 20)).map(\.due) == [at(2027, 1, 12)])
     }
 
+    /// Two charges alike, both paid the same day; one of the payments deleted. What is left is the other's, whichever
+    /// goes first: taken by the one that lost its own, the other was written down again on «Solo» (2026-12-26).
+    @Test(arguments: [0, 1], [false, true]) func theOneWithItsPaymentDeletedDoesNotTakeItsTwins(which: Int, joined: Bool) {
+        let due = at(2026, 11, 12), mine = pay(0, at(2026, 11, 12, hour: 9)), left = pay(1, at(2026, 11, 12, hour: 9).addingTimeInterval(20))
+        var two = [cinema(), cinema()].sorted { $0.id.uuidString < $1.id.uuidString }
+        if joined { two[which].join(mine, to: due, calendar: Self.calendar) }
+        two[which].deletePayment(mine, of: due, calendar: Self.calendar)
+        let after = charges(two, [left], in: month(2026, 11), now: at(2026, 11, 20))
+        #expect(after.first { $0.subscription == two[1 - which].id }?.payment == left)
+        #expect(after.first { $0.subscription == two[which].id }?.isPending == true)
+        // Alone, another payment that day still covers it.
+        #expect(charges([two[which]], [left], in: month(2026, 11), now: at(2026, 11, 20)).map(\.payment) == [left])
+        two[which].putBack(mine, calendar: Self.calendar)
+        #expect(charges(two, [mine, left], in: month(2026, 11), now: at(2026, 11, 20)).map(\.isPaid) == [true, true])
+    }
+
     @Test func cancelledTheDayItWasPaidItStaysPaid() {
         var one = cinema()
         let payment = pay(0, at(2026, 11, 12, hour: 9)), now = at(2026, 11, 12, hour: 18)

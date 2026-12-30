@@ -30,6 +30,20 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     /// `false`: marked from an expense that doesn't count (work pays it back), so nothing is set
     /// apart for it. `nil` is the usual one.
     public var counts: Bool?
+    /// Which of its ways the person chose, and when (2026-12-25, `docs/una-decision-por-cobro.md`). Both ways read it
+    /// from here: kept apart, one on the expense and one in this list, each picked its own winner between two phones,
+    /// and a charge ended with none or with both. `nil`: from before this, `deleted` says it.
+    public var way: Way?
+    public var chosen: Date?
+
+    public enum Way: String, Codable, Hashable, Sendable {
+        /// It waits for its payment.
+        case payment
+        /// The app writes it down on its day.
+        case alone
+        /// It no longer repeats.
+        case none
+    }
 
     public struct Terms: Codable, Hashable, Sendable {
         /// The day these terms begin to rule.
@@ -99,6 +113,10 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         public var skipped: Bool?
         /// Payments the person said it was not.
         public var rejected: [PaymentMark]?
+        /// The one the app had written down went for its payment («Es el mismo pago»): it wasn't deleted by hand.
+        public var replaced: Bool?
+        /// Its payment, deleted by hand: the app never writes that day down again. It is still expected while it waits.
+        public var deleted: PaymentMark?
 
         public init(payment: PaymentMark? = nil, skipped: Bool? = nil, rejected: [PaymentMark]? = nil) {
             self.payment = payment
@@ -106,7 +124,7 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
             self.rejected = rejected
         }
 
-        var isEmpty: Bool { payment == nil && skipped != true && (rejected ?? []).isEmpty }
+        var isEmpty: Bool { payment == nil && skipped != true && deleted == nil && (rejected ?? []).isEmpty }
     }
 
     public init(id: UUID = UUID(), name: String, merchants: [String] = [], icon: String, color: Int, terms: Terms) {
@@ -136,12 +154,30 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         settled = try values.decodeIfPresent(Date.self, forKey: .settled)
         deleted = try values.decodeIfPresent(Bool.self, forKey: .deleted)
         counts = try values.decodeIfPresent(Bool.self, forKey: .counts)
+        way = try values.decodeIfPresent(Way.self, forKey: .way)
+        chosen = try values.decodeIfPresent(Date.self, forKey: .chosen)
         guard !terms.isEmpty, terms.allSatisfy({ $0.repeatRule.stored == $0.rule }) else {
             throw DecodingError.dataCorruptedError(forKey: .terms, in: values, debugDescription: "No terms this version knows")
         }
     }
 
     public var until: Date? { untilDay?.start() }
+
+    /// Whether it waits for its payment.
+    public var isWaiting: Bool { way.map { $0 == .payment } ?? (deleted != true) }
+
+    /// With the same date, a version from before `way` keeps the text without it, and this one put it back, forever.
+    /// A thousandth more and it keeps this one, which still loses to anything corrected (2026-12-25).
+    static let hair: TimeInterval = 0.001
+
+    /// What the person chose. Always after the last choice known here, whatever the clock. A version from before this
+    /// reads `deleted`, which is for good there: it is never taken back, only not listened to.
+    public mutating func choose(_ way: Way, now: Date) {
+        self.way = way
+        chosen = max(now, (chosen ?? .distantPast).addingTimeInterval(1))
+        changed = (changed ?? Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval(Self.hair)
+        if way != .payment { deleted = true }
+    }
 
     /// What rules now.
     public var current: Terms {
@@ -158,28 +194,35 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
 
     /// One at a time (`LenientList`): one that doesn't read never empties the rest.
     public static func decode(_ stored: String) -> [Subscription] {
-        everyone(stored).filter { $0.deleted != true }
+        everyone(stored).filter(\.isWaiting)
     }
 
     /// The symbol and color picked for the ones that no longer wait, by id: written down by the app
     /// under that same id, they still look like themselves.
     public static func looks(_ stored: String) -> [String: (icon: String, color: Int)] {
-        everyone(stored).filter { $0.deleted == true }.reduce(into: [:]) { $0[$1.id.uuidString] = ($1.icon, $1.color) }
+        // One noted only for its choice (`icon` empty) keeps looking as its expense does.
+        everyone(stored).filter { !$0.isWaiting && !$0.icon.isEmpty }.sorted { $0.changed ?? .distantPast < $1.changed ?? .distantPast }
+            .reduce(into: [:]) { $0[$1.id.uuidString] = ($1.icon, $1.color) }
     }
 
-    private static func everyone(_ stored: String) -> [Subscription] {
+    /// The ones that no longer wait too.
+    public static func everyone(_ stored: String) -> [Subscription] {
         LenientList.decode(Subscription.self, from: stored).items
     }
 
     public static func encode(_ list: [Subscription], keepingUnreadFrom stored: String = "") -> String {
-        let gone = everyone(stored).filter { $0.deleted == true }
-        return LenientList.encode(list.filter { $0.deleted != true } + (gone + list.filter { $0.deleted == true }),
+        let ids = Set(list.map(\.id))
+        let gone = everyone(stored).filter { !$0.isWaiting && !ids.contains($0.id) }
+        return LenientList.encode(list.filter(\.isWaiting) + (gone + list.filter { !$0.isWaiting }),
                                   keepingUnreadFrom: stored)
     }
 
     /// Dates what `old` went through to become this. Never before its last date, whatever the clock.
     public mutating func stamp(since old: Subscription?, now: Date) {
-        guard self != old else { return }
+        // Another way is no other price nor name: told by its own date, it doesn't win over a correction.
+        var twin = self
+        (twin.way, twin.chosen, twin.deleted, twin.changed) = (old?.way, old?.chosen, old?.deleted, old?.changed)
+        guard twin != old || (way == nil && self != old) else { return }
         let moment = max(now, (old?.changed ?? .distantPast).addingTimeInterval(1))
         changed = moment
         if let old, old.untilDay != untilDay { settled = max(now, (old.settled ?? .distantPast).addingTimeInterval(1)) }
@@ -279,8 +322,11 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     /// The charge of `due` was `payment`; a merchant new to it is known from now on.
     public mutating func join(_ payment: SubscriptionPayment, to due: Date, calendar: Calendar = .current) {
         edit(due, calendar: calendar) {
+            // Another one than what the app's own went for: that one is no longer there.
+            if $0.payment?.isSame(as: payment, calendar: calendar) != true { $0.replaced = nil }
             $0.payment = PaymentMark(payment)
             $0.skipped = nil
+            $0.deleted = nil
             $0.rejected?.removeAll { $0.isSame(as: payment, calendar: calendar) }
         }
         remember(payment.merchant)
@@ -291,6 +337,19 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         edit(due, calendar: calendar) {
             $0.payment = nil
             $0.rejected = ($0.rejected ?? []) + [PaymentMark(payment)]
+        }
+    }
+
+    /// Its payment was deleted by hand.
+    public mutating func deletePayment(_ payment: SubscriptionPayment, of due: Date, calendar: Calendar = .current) {
+        edit(due, calendar: calendar) { $0.deleted = PaymentMark(payment) }
+    }
+
+    /// «Deshacer»: it is there again.
+    public mutating func putBack(_ payment: SubscriptionPayment, calendar: Calendar = .current) {
+        for (key, mark) in marks where mark.deleted?.isSame(as: payment, calendar: calendar) == true {
+            marks[key]?.deleted = nil
+            if marks[key]?.isEmpty == true { marks[key] = nil }
         }
     }
 
@@ -307,12 +366,15 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
             if let payment = charge.payment { join(payment, to: charge.due, calendar: calendar) }
         }
         untilDay = SavedDay(now, calendar: calendar)
+        // Said after the other iPhone chose «Solo», it is what was said last (2026-12-26).
+        choose(.payment, now: now)
     }
 
     /// It comes again from today on; what fell while it was cancelled was never charged.
     public mutating func resume(now: Date, calendar: Calendar = .current) {
         guard let stopped = untilDay?.start(in: calendar) else { return }
         untilDay = nil
+        choose(.payment, now: now)
         let today = calendar.startOfDay(for: now)
         guard stopped < today else { return }
         for due in dues(in: DateInterval(start: stopped, end: today), calendar: calendar)
@@ -348,9 +410,13 @@ public struct SubscriptionPayment: Hashable, Sendable {
     /// Written down by the app, or the one it copies. It is a subscription's only when it was said
     /// so (`Mark`): never recognized by itself, or it would hide a charge still to come.
     public let isFixed: Bool
+    /// The id of what it is a charge of, if the app wrote it down or keeps it as one.
+    public let series: String?
+    /// That one is a charge of its own, going on or stopped: what it wrote never pays another's, however alike.
+    public let isKept: Bool
 
     public init(index: Int, date: Date, amount: Decimal, currency: String, merchant: String, isSubscription: Bool = false,
-                isFixed: Bool = false) {
+                isFixed: Bool = false, series: String? = nil, isKept: Bool = false) {
         self.index = index
         self.date = date
         self.amount = amount
@@ -358,5 +424,7 @@ public struct SubscriptionPayment: Hashable, Sendable {
         self.merchant = merchant
         self.isSubscription = isSubscription
         self.isFixed = isFixed
+        self.series = series
+        self.isKept = isKept
     }
 }

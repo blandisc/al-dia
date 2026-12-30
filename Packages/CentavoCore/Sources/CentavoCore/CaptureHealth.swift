@@ -37,13 +37,13 @@ public enum CaptureHealth: Equatable, Sendable {
     ///   - firstArrival: when the automation delivered its first payment on this iPhone.
     public init(lastCapture: Date?, now: Date, guideOpened: Date? = nil, firstArrival: Date? = nil,
                 calendar: Calendar = .current) {
-        guard let lastCapture else {
+        guard let lastCapture, lastCapture <= now else {
             guard let guideOpened, guideOpened <= now else { self = .never; return }
             let days = Self.days(from: guideOpened, to: now, calendar: calendar)
             self = days >= Self.quietAfterDays ? .silent(days: days) : .waiting
             return
         }
-        if let firstArrival, firstArrival <= now, now.timeIntervalSince(firstArrival) < Self.firstShownFor {
+        if let firstArrival, firstArrival <= lastCapture, now.timeIntervalSince(firstArrival) < Self.firstShownFor {
             self = .first(firstArrival)
             return
         }
@@ -62,7 +62,7 @@ public enum CaptureHealth: Equatable, Sendable {
 /// A payment from before the guide was opened, or one that came inside a restored backup or
 /// from another device, says nothing about the automation someone came here to set up or fix.
 public enum CaptureProof: Equatable, Sendable {
-    /// A payment arrived here since the guide was opened: «Ya funciona».
+    /// A payment arrived here since the guide was opened: «Llegó tu pago».
     case working(arrived: Date)
     /// Still waiting; `last` is the newest payment known, from before, to say when it was.
     case waiting(last: Date?)
@@ -83,7 +83,7 @@ public enum CaptureProof: Equatable, Sendable {
     ///   - sessionStart: when the guide was opened for this setup (`sessionStart(previous:arrivedHere:now:)`).
     ///   - arrivedHere: the last payment the automation delivered on this iPhone; never one
     ///     that came in a backup or from iCloud.
-    ///   - lastKnown: the newest Wallet payment among the expenses, wherever it came from.
+    ///   - lastKnown: the most recent local Wallet save, even if its expense was deleted.
     public init(sessionStart: Date?, arrivedHere: Date?, lastKnown: Date?, now: Date) {
         if let sessionStart, let arrivedHere,
            sessionStart <= now, now.timeIntervalSince(sessionStart) < Self.sessionLength,

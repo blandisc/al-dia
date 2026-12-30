@@ -32,14 +32,21 @@ public enum CaptureText {
         }
         // Anything longer: the first figure that carries a currency. A code that is also a
         // word («ALL 2 GO MXN 300.00»: ALL is the Albanian lek) only when there is no other.
-        var found: [(text: String, amount: ParsedAmount, isWord: Bool)] = []
-        for candidate in candidates(in: visible) {
+        var found: [(text: String, amount: ParsedAmount, isWord: Bool, start: String.Index)] = []
+        for (candidate, start) in candidates(in: visible) {
             if let parsed = AmountParser.parse(candidate), let marker = parsed.currencyMarker,
                isCurrency(marker) {
-                found.append((candidate, parsed, codesThatAreWords.contains(marker)))
+                found.append((candidate, parsed, codesThatAreWords.contains(marker), start))
             }
         }
-        return (found.first { !$0.isWord } ?? found.first).map { ($0.text, $0.amount) }
+        // A charge and a balance (or two amounts in different currencies) cannot be
+        // reliably distinguished. Leave them for review instead of picking the first.
+        let unambiguous = found.filter { !$0.isWord }
+        let options = unambiguous.isEmpty ? found : unambiguous
+        // «$89 MXN» matches both patterns at the same digits. Two separate
+        // occurrences of $89, even when equal, still need review.
+        guard let match = options.first, options.allSatisfy({ $0.start == match.start }) else { return nil }
+        return (match.text, match.amount)
     }
 
     /// What to say of `text` back to the person: the piece the amount was read from («MXN
@@ -84,18 +91,27 @@ public enum CaptureText {
     }
 
     /// Currency-looking figures in reading order, trailing punctuation trimmed.
-    private static func candidates(in text: String) -> [String] {
+    private static func candidates(in text: String) -> [(String, String.Index)] {
         let range = NSRange(text.startIndex..., in: text)
         return figures
             .flatMap { $0.matches(in: text, range: range) }
             .sorted { $0.range.location < $1.range.location }
             .compactMap { match in
-                guard let found = Range(match.range, in: text) else { return nil }
+                guard let found = Range(match.range, in: text),
+                      let start = text[found].firstIndex(where: \.isNumber) else { return nil }
+                // Never take a prefix or suffix of a broken number («MXN 3I9», «1O0 USD»).
+                if let next = text[found.upperBound...].first, next.isLetter,
+                   text[found].last?.isNumber == true {
+                    let suffix = text[found.upperBound...].prefix { $0.isLetter || $0.isNumber }
+                    guard isCurrency(String(suffix)) else { return nil }
+                }
+                if let prior = text[..<found.lowerBound].last, prior.isLetter,
+                   text[found].first?.isNumber == true { return nil }
                 var candidate = String(text[found])
                 while let last = candidate.last, ".,'’ \u{00A0}\u{202F}".contains(last) {
                     candidate.removeLast()
                 }
-                return candidate
+                return (candidate, start)
             }
     }
 }

@@ -18,6 +18,24 @@ final class PendingPaymentsStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    @MainActor func testBeforeUnlockNeverReplacesAnInvisibleList() {
+        UnreadNotice.note("MXN 1.2.3", always: true, now: now, defaults: defaults)
+        let first = PendingPayment(kind: .unread, text: "Tienda 24", date: now)
+        let second = PendingPayment(kind: .unread, text: "Cafetería", date: now)
+        UnreadNotice.deferUntilUnlock(first, defaults: defaults)
+        UnreadNotice.deferUntilUnlock(second, defaults: defaults)
+        XCTAssertEqual(UnreadNotice.pending(now: now, defaults: defaults).count, 1)
+        UnreadNotice.recoverAfterUnlock(now: now, defaults: defaults)
+        UnreadNotice.deferUntilUnlock(first, defaults: defaults)
+        UnreadNotice.recoverAfterUnlock(now: now, defaults: defaults)
+        let list = UnreadNotice.pending(now: now, defaults: defaults)
+        XCTAssertEqual(list.count, 3)
+        XCTAssertTrue(list.contains(first) && list.contains(second))
+        UnreadNotice.clear(defaults: defaults)
+        UnreadNotice.recoverAfterUnlock(now: now, defaults: defaults)
+        XCTAssertTrue(UnreadNotice.pending(now: now, defaults: defaults).isEmpty)
+    }
+
     // MARK: H10 · a list, emptied only by the person
 
     func testUnPagoIlegibleSeguidoDeOtroSeQuedanLosDos() {
@@ -35,9 +53,9 @@ final class PendingPaymentsStoreTests: XCTestCase {
 
     func testDescartarUnoDejaLosDemasYDescartarTodosVaciaLaLista() throws {
         UnreadNotice.note("Google", now: now.addingTimeInterval(-60), defaults: defaults)
-        UnreadNotice.noteUnsaved(amount: "$319", merchant: "Liverpool", card: nil, now: now, defaults: defaults)
+        UnreadNotice.noteUnsaved(amount: "$120", merchant: "Liverpool", card: nil, now: now, defaults: defaults)
         let first = try XCTUnwrap(UnreadNotice.pending(now: now, defaults: defaults).first)
-        XCTAssertEqual(first.text, "$319 en Liverpool")
+        XCTAssertEqual(first.text, "$120 en Liverpool")
         UnreadNotice.remove(first.id, defaults: defaults)
         XCTAssertEqual(UnreadNotice.pending(now: now, defaults: defaults).map(\.text), ["Google"])
         UnreadNotice.clear(defaults: defaults)
@@ -53,13 +71,13 @@ final class PendingPaymentsStoreTests: XCTestCase {
 
     /// A charge whose figure didn't read is money: only the person removes it (CLAUDE.md, 2026-11-19).
     func testUnCobroSinCifraLegibleNoCaducaNiHaceLugar() {
-        UnreadNotice.note("American Express México\nGoogle\nMXN 3I9.00", always: true, now: now, defaults: defaults)
+        UnreadNotice.note("Banco azul\nTienda\nMXN 3I9.00", always: true, now: now, defaults: defaults)
         for minute in 0..<25 {
             let name = "Tienda " + String(Character(UnicodeScalar(UInt8(65 + minute))))
             UnreadNotice.note(name, now: now.addingTimeInterval(Double(minute + 1) * 60), defaults: defaults)
         }
         let later = UnreadNotice.pending(now: now.addingTimeInterval(60 * 86_400), defaults: defaults)
-        XCTAssertEqual(later.map(\.text), ["American Express México"])
+        XCTAssertEqual(later.map(\.display), ["Banco azul Tienda MXN 3I9.00"])
     }
 
     // MARK: A name-only notice and the good payment it was
@@ -92,12 +110,12 @@ final class PendingPaymentsStoreTests: XCTestCase {
     // MARK: H9 · a payment the store couldn't take
 
     func testUnPagoQueNoSePudoGuardarQuedaConLoQueSeLeyo() throws {
-        UnreadNotice.noteUnsaved(amount: "MXN 319.00", merchant: "Google", card: "American Express México",
+        UnreadNotice.noteUnsaved(amount: "MXN 120.00", merchant: "Google", card: "American Express México",
                                  now: now, defaults: defaults)
         let kept = try XCTUnwrap(UnreadNotice.pending(now: now, defaults: defaults).first)
         XCTAssertEqual(kept.kind, .unsaved)
-        XCTAssertEqual(kept.text, "MXN 319.00 en Google")
-        XCTAssertEqual(kept.amount, "MXN 319.00")
+        XCTAssertEqual(kept.text, "MXN 120.00 en Google")
+        XCTAssertEqual(kept.amount, "MXN 120.00")
         XCTAssertEqual(kept.merchant, "Google")
         XCTAssertEqual(kept.card, "American Express México")
         XCTAssertEqual(kept.date, now)

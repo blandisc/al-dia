@@ -249,6 +249,7 @@ private extension String {
 /// whether the expenses already saved should follow.
 struct MerchantRuleSheet: View {
     let rule: MerchantRule
+    @FocusState private var nameFocused: Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -331,7 +332,7 @@ struct MerchantRuleSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SaveForm {
                 Section {
                     Text(rule.arrivesAs)
                         .font(.ticket(.body))
@@ -349,6 +350,9 @@ struct MerchantRuleSheet: View {
                     TicketTextField("Nombre", text: $name, prompt: rule.arrivesAs, identifier: "recuerdo-nombre")
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
+                        .focused($nameFocused)
+                        .saveFieldHeight(.name)
+                        .id(SaveField.name)
                 } header: {
                     Text("Se anota como").ticketCaption()
                 } footer: {
@@ -364,7 +368,7 @@ struct MerchantRuleSheet: View {
                     if isNotFilledIn {
                         NoteText("«\(filing.title)» está oculta o borrada y no se pone sola. Muéstrala en «Pagos y categorías» o elige otra.")
                     } else {
-                        HintText("«Automática»: Al día la elige por lo último que usaste ahí.")
+                        HintText("«Automática»: Spendiem la elige por lo último que usaste ahí.")
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -380,7 +384,6 @@ struct MerchantRuleSheet: View {
             }
             .ticketForm()
             .animation(texts.isEmpty ? nil : Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion), value: backfill.pending(in: saved).isEmpty)
-            .scrollDismissesKeyboard(.immediately)
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle("Comercio recordado")
             .toolbar {
@@ -388,7 +391,8 @@ struct MerchantRuleSheet: View {
                     if hasChanges { askingDiscard = true } else { dismiss() }
                 }
             }
-            .saveBar(summary, enabled: hasChanges, identifier: "recuerdo-guardar", action: save)
+            .saveBar(summary, enabled: hasChanges, identifier: "recuerdo-guardar",
+                     focused: nameFocused ? .name : nil, action: save)
             .problemAlert("No se guardó el cambio", isPresented: $saveFailed, retry: save)
             .confirmsRemoval(isPresented: $confirmingForget, question: { rule.forgetQuestion }) {
                 UserCatalog.removeRule(rule)
@@ -468,7 +472,7 @@ struct MerchantRuleSheet: View {
         if !pending.isEmpty {
             for item in pending { MerchantBackfill.apply(item.change, to: item.expense) }
             do {
-                try context.save()
+                try PairedSave.save(context) { pending.forEach { RecurringExpenses.answer(changedAlong: $0.expense) } }
             } catch {
                 context.rollback()
                 saveFailed = true

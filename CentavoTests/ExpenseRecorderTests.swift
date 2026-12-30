@@ -144,13 +144,13 @@ final class ExpenseRecorderTests: XCTestCase {
 
     /// The Wallet notification of an online purchase, read and saved.
     func testAWalletNoticeSavesCardMerchantAndAmount() throws {
-        let notice = try XCTUnwrap(WalletNotice.parse("American Express México\nGoogle\nMXN 319.00"))
+        let notice = try XCTUnwrap(WalletNotice.parse("American Express México\nGoogle\nMXN 120.00"))
         XCTAssertEqual(try record(notice.amountText, notice.merchant, card: notice.card), .saved(merchant: "Google"))
         let expense = try XCTUnwrap(saved().first)
-        XCTAssertEqual(expense.amount, 319)
+        XCTAssertEqual(expense.amount, 120)
         XCTAssertEqual(expense.currencyMarker, "MXN")
         XCTAssertEqual(expense.card, "American Express México")
-        XCTAssertEqual(expense.rawAmount, "MXN 319.00")
+        XCTAssertEqual(expense.rawAmount, "MXN 120.00")
     }
 
     func testACardNumberIsNeverReadAsTheAmount() throws {

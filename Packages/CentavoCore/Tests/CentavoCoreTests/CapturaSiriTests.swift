@@ -10,20 +10,20 @@ import Testing
     // MARK: The whole payment connected to «Importe»
 
     @Test func elPagoCompletoConservaLaCifraYLlenaLaHoja() throws {
-        let payment = try #require(PendingPayment.unsaved(amount: "American Express México\nGoogle\nMXN 319.00",
+        let payment = try #require(PendingPayment.unsaved(amount: "American Express México\nGoogle\nMXN 120.00",
                                                           merchant: "Google", card: nil, date: now))
-        #expect(payment.amount == "MXN 319.00")
+        #expect(payment.amount == "MXN 120.00")
         let fill = payment.prefill(primary: "USD")
-        #expect(fill.amountText == "319.00")
+        #expect(fill.amountText == "120.00")
         #expect(fill.currency == "MXN")
     }
 
     @Test func unaLineaLargaConElMontoAlFinalNoLoPierde() throws {
-        let text = "Pago con tarjeta American Express terminación 1234 en Google LLC Mountain View California MXN 319.00"
+        let text = "Pago con tarjeta American Express terminación 1234 en Google LLC Mountain View California MXN 120.00"
         #expect(text.count > PendingPayment.maxText)
         let payment = try #require(PendingPayment.unsaved(amount: text, merchant: "Google", card: nil, date: now))
-        #expect(payment.amount == "MXN 319.00")
-        #expect(payment.prefill(primary: "MXN").amountText == "319.00")
+        #expect(payment.amount == "MXN 120.00")
+        #expect(payment.prefill(primary: "MXN").amountText == "120.00")
     }
 
     @Test func soloElMontoQuedaComoLlego() throws {

@@ -137,13 +137,18 @@ struct WarningText: View {
 struct IconRow<Trailing: View>: View {
     let systemImage: String
     let title: String
+    /// What it has at the right is words: with accessibility sizes they go under the name, or they cut it in two
+    /// («contraseñ-a», 2026-12-27).
+    var endsInWords = false
     @ViewBuilder var trailing: () -> Trailing
 
     @ScaledMetric(relativeTo: .body) private var iconColumn = Theme.Size.iconColumn
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// A literal: looked up in the catalog.
-    init(_ title: LocalizedStringResource, systemImage: String, @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(_ title: LocalizedStringResource, systemImage: String, endsInWords: Bool = false, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.init(String(localized: title), systemImage: systemImage, trailing: trailing)
+        self.endsInWords = endsInWords
     }
 
     /// A name made at run time (a card, a category), shown as it is.
@@ -160,16 +165,29 @@ struct IconRow<Trailing: View>: View {
                 .foregroundStyle(Theme.brass)
                 .frame(width: iconColumn)
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.ticket(.body))
-                .foregroundStyle(Theme.ink)
-                // Inside a `Menu` label the system centers wrapped lines («Moneda principal» on
-                // an iPhone SE, fourth QA round, 2026-11-19).
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: Theme.Space.none)
-            trailing()
+            if endsInWords, typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    name
+                    trailing().multilineTextAlignment(.leading)
+                }
+                .padding(.vertical, Theme.Space.xs)
+                Spacer(minLength: Theme.Space.none)
+            } else {
+                name
+                Spacer(minLength: Theme.Space.none)
+                trailing()
+            }
         }
         .frame(minHeight: Theme.Size.tapTarget)
+    }
+
+    private var name: some View {
+        Text(title)
+            .font(.ticket(.body))
+            .foregroundStyle(Theme.ink)
+            // Inside a `Menu` label the system centers wrapped lines («Moneda principal» on
+            // an iPhone SE, fourth QA round, 2026-11-19).
+            .multilineTextAlignment(.leading)
     }
 }
 
@@ -236,6 +254,49 @@ extension View {
     /// very edge, the section's round corner cut the first letter (2026-12-23).
     func plainRowInsets() -> some View {
         listRowInsets(.vertical, Theme.Space.s)
+    }
+
+    /// A one-line row of a form (a switch, a menu, «Cuándo»): `Theme.Size.tallRow` whatever is in it.
+    /// The form's own air around a key of 44 made them 52, 74 and 80 (2026-12-24).
+    /// `TicketMenuPicker` and `DestructiveRowButton` bring it; the system's switch already measures it.
+    func evenRow() -> some View { modifier(EvenRow()) }
+
+    /// A row of a card that fades before its room closes. The list swaps its own background and
+    /// separators at once or late (2026-12-25), so both are drawn here and leave with the text.
+    func fadingRow(isGone: Bool, isLast: Bool = false) -> some View {
+        listRowSeparator(.hidden)
+            .listRowBackground(FadingRowBackground(isGone: isGone, isLast: isLast))
+    }
+}
+
+private struct FadingRowBackground: View {
+    let isGone: Bool
+    let isLast: Bool
+
+    var body: some View {
+        Theme.surface
+            .overlay(alignment: .bottom) {
+                if !isLast {
+                    Rectangle()
+                        .fill(Color(.separator))
+                        .frame(height: Theme.Stroke.hairline)
+                        .padding(.horizontal, Theme.Size.rowInset)
+                }
+            }
+            .opacity(isGone ? Theme.Opacity.hidden : Theme.Opacity.visible)
+            // The list hosts it apart: the animation of the tap doesn't reach it.
+            .animation(Theme.Motion.revealOut, value: isGone)
+    }
+}
+
+private struct EvenRow: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        // The largest letters fill the 44 by themselves: they need air of their own from the lines.
+        content
+            .frame(minHeight: Theme.Size.tapTarget)
+            .listRowInsets(.vertical, typeSize.isAccessibilitySize ? Theme.Space.s : Theme.Space.xxs)
     }
 }
 

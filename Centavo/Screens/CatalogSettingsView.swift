@@ -299,7 +299,7 @@ struct CatalogSettingsView: View {
             NavigationLink {
                 Deferred { MerchantRulesView() }
             } label: {
-                IconRow("Lo que recuerdo", systemImage: "bookmark") {
+                IconRow("Lo que recuerdo", systemImage: "bookmark", endsInWords: true) {
                     Text(rememberedText)
                         .font(.ticket(.detail))
                         .foregroundStyle(Theme.muted)

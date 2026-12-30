@@ -13,6 +13,18 @@ enum AppClock {
         guard arguments.contains("-centavo-demo") || arguments.contains("-centavo-demo-large") else { return .zero }
         let calendar = Calendar.current
         let real = Date.now
+        // The pictures of the page and the store: one same day in all of them, whenever they are taken.
+        if arguments.contains("-centavo-portada"),
+           let cover = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9, minute: 41)) {
+            return cover.timeIntervalSince(real)
+        }
+        // These walks need the 26th and 28th still ahead, even at the end of a short month.
+        if arguments.contains("-centavo-cobros-por-venir") {
+            var day = calendar.dateComponents([.year, .month], from: real)
+            day.day = 24
+            day.hour = 12
+            if let target = calendar.date(from: day) { return target.timeIntervalSince(real) }
+        }
         guard calendar.component(.day, from: real) < demoDay,
               let later = calendar.date(bySetting: .day, value: demoDay, of: real) else { return .zero }
         // `bySetting` may jump to a later month; the same month, same time of day, is wanted.
@@ -40,4 +52,12 @@ enum AppClock {
 
     /// The demo's day of the month: late enough for every sample day (the 12th is the latest).
     static let demoDay = 20
+}
+
+extension Date.FormatStyle {
+    /// A date of another year says which (2026-12-25): the charge just paid and the next one, a year
+    /// apart, read the same. Every day the app writes goes through here.
+    func sayingYear(of date: Date, now: Date = AppClock.now, calendar: Calendar = .current) -> Self {
+        calendar.isDate(date, equalTo: now, toGranularity: .year) ? self : year()
+    }
 }

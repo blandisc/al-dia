@@ -70,7 +70,7 @@ struct BackupSafetyTests {
     func theNameTellsWhen() {
         let taken = mx(2026, 11, 12, 21, 40, 5)
         let name = BackupRetention.safetyName(for: taken, timeZone: mexico)
-        #expect(name == "al-dia-antes-de-restaurar-2026-11-12T214005.aldia")
+        #expect(name == "spendiem-antes-de-restaurar-2026-11-12T214005.spendiem")
         #expect(BackupRetention.safetyDate(of: name, timeZone: mexico) == taken)
     }
 
@@ -97,6 +97,32 @@ struct BackupSafetyTests {
         #expect(plain(copies[1].title(now: now, timeZone: mexico)) == "2 nov, 9:00 a.m.")
         // Another year says which.
         #expect(plain(copies[2].title(now: now, timeZone: mexico)) == "31 dic 2025, 11:59 p.m.")
+    }
+
+    @Test("Con iCloud no se pide una contraseña")
+    func cloudAvailable() {
+        #expect(BackupSetupReminder.openingWarning(hasCloud: true, hasPassword: false, hasBackup: true) == nil)
+    }
+
+    @Test("Sin iCloud se distingue la copia anterior del primer respaldo")
+    func withoutCloud() {
+        #expect(BackupSetupReminder.openingWarning(hasCloud: false, hasPassword: false, hasBackup: true)
+                == "Sin iCloud, esta copia solo se abre en este iPhone.")
+        #expect(BackupSetupReminder.openingWarning(hasCloud: false, hasPassword: false, hasBackup: false)
+                == "Sin iCloud, necesitas una contraseña para respaldar.")
+    }
+
+    @Test("Con contraseña propia no hay aviso, haya o no iCloud", arguments: [false, true])
+    func ownPassword(hasCloud: Bool) {
+        #expect(BackupSetupReminder.openingWarning(hasCloud: hasCloud, hasPassword: true, hasBackup: true) == nil)
+    }
+
+    @Test("El aviso sigue la disponibilidad de iCloud sin tener que descartarlo")
+    func cloudReturns() {
+        let warnings = [true, false, true].map {
+            BackupSetupReminder.openingWarning(hasCloud: $0, hasPassword: false, hasBackup: true) != nil
+        }
+        #expect(warnings == [false, true, false])
     }
 
     // MARK: Restaurado y sin respaldo

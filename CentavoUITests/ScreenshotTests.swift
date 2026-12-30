@@ -55,6 +55,102 @@ final class ScreenshotTests: XCTestCase {
         add(attachment)
     }
 
+    /// The row App Review looks for: there, and a link.
+    func testPrivacidadEnAjustes() {
+        let app = launch()
+        app.buttons["Más"].tap()
+        XCTAssertTrue(app.buttons["Ajustes"].waitForExistence(timeout: 5))
+        app.buttons["Ajustes"].tap()
+        let row = app.descendants(matching: .any)["ajustes-privacidad"].firstMatch
+        for _ in 0..<6 where !(row.waitForExistence(timeout: 1) && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(row.isHittable, "No está «Privacidad» en Ajustes")
+        XCTAssertEqual(row.label, "Privacidad")
+        snap("32-ajustes-privacidad")
+    }
+
+    /// Las de la página web y la tienda, en los dos idiomas. Solo a mano: `CENTAVO_PORTADA=1`.
+    func testPortada() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CENTAVO_PORTADA"] != nil, "Solo a mano, para la página y la tienda")
+        for (language, region, budget, currency) in [("es-MX", "es_MX", "16000", "MXN"), ("en-US", "en_US", "2400", "USD")] {
+            func open(_ extra: [String] = []) -> XCUIApplication {
+                let app = XCUIApplication()
+                XCUIDevice.shared.appearance = .dark
+                app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", region, "-centavo-demo", "-centavo-portada",
+                                       "-monthlyBudget", budget, "-primaryCurrency", currency] + extra
+                app.launch()
+                sleep(5)
+                return app
+            }
+            let tag = String(language.prefix(2))
+            for style in ["bar", "mosaic"] {
+                let app = open(["-whereItGoesStyle", style])
+                snap("portada-\(tag)-hoy-\(style)")
+                if style == "bar" {
+                    app.buttons[tag == "es" ? "Calendario" : "Calendar"].firstMatch.tap()
+                    sleep(2)
+                    snap("portada-\(tag)-calendario")
+                    revealOnHome(app.buttons["ver-cobros"], in: app)
+                    snap("portada-\(tag)-cobros")
+                }
+                app.terminate()
+            }
+            let budgetSheet = open(["-centavo-abrir", "presupuesto"])
+            snap("portada-\(tag)-presupuesto")
+            budgetSheet.terminate()
+
+            let app = open(["-centavo-abrir", "cobros"])
+            snap("portada-\(tag)-lista-cobros")
+            let row = app.buttons["renglon-" + (tag == "es" ? "Películas" : "Movies")].firstMatch
+            for _ in 0..<8 where !row.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.exists, "No está el cobro (\(tag))")
+            row.tap()
+            let toggle = app.switches["avisarme-antes"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10), "No ofrece avisar (\(tag))")
+            for _ in 0..<8 where !toggle.isHittable { app.swipeUp(velocity: .slow) }
+            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+            // El permiso del sistema, la primera vez en ese simulador.
+            let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+            if alert.waitForExistence(timeout: 4) { alert.buttons.element(boundBy: alert.buttons.count - 1).tap() }
+            sleep(2)
+            XCTAssertEqual(toggle.value as? String, "1", "No se encendió el aviso (\(tag))")
+            snap("portada-\(tag)-aviso")
+            app.terminate()
+        }
+    }
+
+    /// «Algo no se anotó bien», junto a un pago pendiente y en Ajustes, con la letra normal y la más
+    /// grande. Sin la app Correo (el simulador) dice a dónde escribir.
+    func testReportarAlgo() {
+        for (size, name) in [([], "normal"),
+                             (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "grande")] as [([String], String)] {
+            let app = launch(["-centavo-pendientes"] + size)
+            let notice = app.descendants(matching: .any)["pagos-pendientes"].firstMatch
+            for _ in 0..<8 where !(notice.waitForExistence(timeout: 1) && notice.isHittable) { app.swipeUp(velocity: .slow) }
+            notice.tap()
+            let near = app.buttons["pendientes-reportar"]
+            revealOnHome(near, in: app)
+            snap("33-reportar-pendientes-\(name)")
+            near.tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10), "Sin correo, no dice a dónde escribir (\(name))")
+            sleep(1)
+            snap("33-reportar-sin-correo-\(name)")
+            app.alerts.buttons["Entendido, cerrar"].tap()
+            for _ in 0..<8 where !app.buttons["Más"].isHittable { app.swipeDown() }
+            app.buttons["Más"].tap()
+            XCTAssertTrue(app.buttons["Mosaico"].waitForExistence(timeout: 5))
+            snap("33-menu-\(name)")
+            // Con la letra más grande el menú no cabe entero: se desliza.
+            let menu = app.buttons["Mosaico"].firstMatch
+            for _ in 0..<6 where !app.buttons["Ajustes"].isHittable { menu.exists && menu.isHittable ? menu.swipeUp(velocity: .slow) : app.swipeUp(velocity: .slow) }
+            app.buttons["Ajustes"].tap()
+            let row = app.descendants(matching: .any)["ajustes-reportar"].firstMatch
+            for _ in 0..<12 where !(row.waitForExistence(timeout: 1) && row.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.isHittable, "No está en Ajustes (\(name))")
+            snap("33-reportar-ajustes-\(name)")
+            app.terminate()
+        }
+    }
+
     func testRespaldo() {
         let app = launch()
         app.buttons["Más"].tap()
@@ -240,8 +336,7 @@ final class ScreenshotTests: XCTestCase {
     /// The demo's Taxi of today, the expense that doesn't count.
     private func uncountedRow(_ app: XCUIApplication) -> XCUIElement {
         let uber = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Taxi'")).firstMatch
-        for _ in 0..<4 where !uber.isHittable { app.swipeUp() }
-        return uber
+        return revealOnHome(uber, in: app)
     }
 
     func testNoCuentaHoja() {
@@ -274,7 +369,7 @@ final class ScreenshotTests: XCTestCase {
         let app = launch()
         let bar = app.buttons["ver-cuenta"]
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "No está la barra del presupuesto")
-        bar.tap()
+        revealOnHome(bar, in: app).tap()
         sleep(1)
         snap("nc-04-desglose-fuera-del-presupuesto")
     }

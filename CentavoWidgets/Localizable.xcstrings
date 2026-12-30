@@ -37,50 +37,50 @@
         }
       }
     },
-    "Abre Al día en la hoja para anotar un gasto." : {
+    "Abre Spendiem en la hoja para anotar un gasto." : {
       "comment" : "App Intent description (OpenAddExpenseIntent)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens Al día to the sheet for adding an expense."
+            "value" : "Opens Spendiem to the sheet for adding an expense."
           }
         }
       }
     },
-    "Abre Al día para anotar un gasto a mano." : {
+    "Abre Spendiem para anotar un gasto a mano." : {
       "comment" : "Description of the «Anotar gasto» control in the controls gallery (AddExpenseControl)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens Al día to add an expense by hand."
+            "value" : "Opens Spendiem to add an expense by hand."
           }
         }
       }
     },
-    "Abre Al día una vez" : {
+    "Abre Spendiem una vez" : {
       "comment" : "Widgets before the app was ever opened (LockView, NeverOpenedBox)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Al día once"
+            "value" : "Open Spendiem once"
           }
         }
       }
     },
-    "Abre Al día una vez para ver cuánto puedes gastar hoy" : {
+    "Abre Spendiem una vez para ver cuánto puedes gastar hoy" : {
       "comment" : "VoiceOver for the widgets before the app was ever opened (DayState.spoken)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Al día once to see how much you can spend today"
+            "value" : "Open Spendiem once to see how much you can spend today"
           }
         }
       }
@@ -121,86 +121,86 @@
         }
       }
     },
-    "Al día" : {
+    "Spendiem" : {
       "comment" : "App name (brand, not translated): caption of the widget before the app was ever opened (DayState.caption)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día"
+            "value" : "Spendiem"
           }
         }
       }
     },
-    "Al día %@ hoy" : {
+    "Spendiem %@ hoy" : {
       "comment" : "Inline Lock Screen widget: what you can spend today, with «−» when over (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día %@ today"
+            "value" : "Spendiem %@ today"
           }
         }
       }
     },
-    "Al día · cobros de más %@" : {
+    "Spendiem · cobros de más %@" : {
       "comment" : "Inline Lock Screen widget: fixed expenses go past the budget by this much (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día · charges over %@"
+            "value" : "Spendiem · charges over %@"
           }
         }
       }
     },
-    "Al día · cobros: todo el presupuesto" : {
+    "Spendiem · cobros: todo el presupuesto" : {
       "comment" : "Inline Lock Screen widget: fixed expenses take the whole budget (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día · charges: whole budget"
+            "value" : "Spendiem · charges: whole budget"
           }
         }
       }
     },
-    "Al día · llevas %@" : {
+    "Spendiem · llevas %@" : {
       "comment" : "Inline Lock Screen widget without a budget: spent this month (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día · %@ spent"
+            "value" : "Spendiem · %@ spent"
           }
         }
       }
     },
-    "Al día · te pasaste %@" : {
+    "Spendiem · te pasaste %@" : {
       "comment" : "Inline Lock Screen widget past the budget (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día · over by %@"
+            "value" : "Spendiem · over by %@"
           }
         }
       }
     },
-    "Al día · ábrela una vez" : {
+    "Spendiem · ábrela una vez" : {
       "comment" : "Inline Lock Screen widget before the app was ever opened (LockView)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día · open it once"
+            "value" : "Spendiem · open it once"
           }
         }
       }
@@ -578,7 +578,7 @@
       }
     },
     "Para ver cuánto puedes gastar hoy" : {
-      "comment" : "Under «Abre Al día una vez» in the widget (NeverOpenedBox)",
+      "comment" : "Under «Abre Spendiem una vez» in the widget (NeverOpenedBox)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

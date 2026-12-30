@@ -54,7 +54,7 @@ enum DayState {
         let amount = money.said(figure)
         switch self {
         case .neverOpened:
-            return String(localized: "Abre Al día una vez para ver cuánto puedes gastar hoy")
+            return String(localized: "Abre Spendiem una vez para ver cuánto puedes gastar hoy")
         case .noBudget(let spent, let today):
             let month = money.said(spent)
             let day = money.said(today)
@@ -76,7 +76,7 @@ enum DayState {
     func caption(at date: Date) -> String {
         switch self {
         case .neverOpened:
-            return String(localized: "Al día")
+            return String(localized: "Spendiem")
         case .noBudget:
             let month = date.formatted(.dateTime.month(.wide).locale(Locale.current))
             return String(localized: "Llevas en \(month)")
@@ -145,7 +145,7 @@ struct Money {
 }
 
 /// «HOY PUEDES GASTAR»: small tracked capitals, like the app's captions. A sentence or what a tap
-/// does («Fijar presupuesto», «Abre Al día una vez») goes with `capitals: false`: capitals are only
+/// does («Fijar presupuesto», «Abre Spendiem una vez») goes with `capitals: false`: capitals are only
 /// for small labels (owner, X2-A, 2026-11-20).
 struct Caption: View {
     let text: String
@@ -499,14 +499,14 @@ extension DayEntry {
     }
 }
 
-/// «Abre Al día una vez»: the widget before the app ever wrote to it. A tap opens the app.
+/// «Abre Spendiem una vez»: the widget before the app ever wrote to it. A tap opens the app.
 struct NeverOpenedBox: View {
     let ink: Ink
     var subtitle = false
 
     var body: some View {
         let detail: String? = subtitle ? String(localized: "Para ver cuánto puedes gastar hoy") : nil
-        return TicketBox(title: String(localized: "Abre Al día una vez"), detail: detail, ink: ink)
+        return TicketBox(title: String(localized: "Abre Spendiem una vez"), detail: detail, ink: ink)
     }
 }
 

@@ -46,7 +46,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.blandisc.centavo.respaldo</string>
 			<key>UTTypeDescription</key>
-			<string>Respaldo de Al día</string>
+			<string>Respaldo de Spendiem</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -55,12 +55,14 @@
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
+					<string>spendiem</string>
+					<!-- Until 2026-12-26: those files still open. -->
 					<string>aldia</string>
 				</array>
 			</dict>
 		</dict>
 	</array>
-	<!-- The daily backup's own folder (2026-12-01): Archivos shows it as iCloud Drive › Al día. -->
+	<!-- The daily backup's own folder (2026-12-01): Archivos shows it as iCloud Drive › Spendiem. -->
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.com.blandisc.centavo</key>
@@ -68,7 +70,7 @@
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
 			<key>NSUbiquitousContainerName</key>
-			<string>Al día</string>
+			<string>Spendiem</string>
 			<key>NSUbiquitousContainerSupportedFolderLevels</key>
 			<string>None</string>
 		</dict>

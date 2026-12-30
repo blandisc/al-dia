@@ -3,7 +3,7 @@ import CentavoCore
 import Foundation
 import SwiftData
 
-/// «¿Cuánto llevo en Café en Al día?»: this month's total in one category, out loud.
+/// «¿Cuánto llevo en Café en Spendiem?»: this month's total in one category, out loud.
 /// The sum is the same one the screen shows; nothing here needs the model, except to
 /// understand a category said loosely («cafecitos»).
 struct CategoryTotalIntent: AppIntent {

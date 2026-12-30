@@ -6,7 +6,7 @@ import Foundation
 /// It runs in the background, never opens the app, and saves on-device only.
 struct LogExpenseIntent: AppIntent {
     static let title: LocalizedStringResource = "Registrar gasto"
-    static let description = IntentDescription("Guarda un pago de Wallet en Al día.")
+    static let description = IntentDescription("Guarda un pago de Wallet en Spendiem.")
     static let openAppWhenRun = false
 
     // Titled «Importe» because that is what Atajos (in Spanish) calls the amount of a Wallet
@@ -32,12 +32,17 @@ struct LogExpenseIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // A whole transaction can include a rejection. A bare amount never tells us that.
+        guard !WalletNotice.isNonPayment(amount) else {
+            return .result(dialog: "El aviso no indica una compra. No se anotó ningún gasto.")
+        }
+        let figure = WalletNotice.transactionFigure(amount)
         // A payment the store can't take stays written down outside it for «Hoy» (2026-11-11):
         // the error goes to Atajos, where nobody sees it in the background. With an amount
         // that reads, as a payment to write down; without one, as a notice that didn't read.
         func keepUnsaved() {
-            if CaptureText.amount(in: amount) != nil {
-                UnreadNotice.noteUnsaved(amount: amount, merchant: merchant, card: card)
+            if let figure, figure.amount.value != 0 {
+                UnreadNotice.noteUnsaved(amount: figure.text, merchant: merchant, card: card)
             } else {
                 UnreadNotice.note(amount, always: true, merchant: merchant, card: card)
             }
@@ -61,25 +66,25 @@ struct LogExpenseIntent: AppIntent {
         var expense: Expense?
         let outcome: CaptureOutcome
         do {
-            outcome = try ExpenseRecorder.record(amountText: amount, merchant: merchant, card: card,
+            outcome = try ExpenseRecorder.record(amountText: amount, merchant: merchant, card: card, amount: figure?.amount,
                                                      in: context) { expense = $0 }
         } catch {
             keepUnsaved()
-            throw error
+            throw CaptureError.saveFailed
         }
         switch outcome {
         case .saved(let merchant), .maybeRepeated(let merchant):
             // The notice that brought only this shop's name a moment ago was this payment.
             UnreadNotice.settle(savedIn: [merchant, self.merchant ?? ""])
             // The proof the setup guide waits for: it arrived on this iPhone (`CaptureArrival`).
-            CaptureArrival.note(amount: CaptureText.shown(amount), merchant: merchant, arrivedBefore: arrivedBefore)
+            CaptureArrival.note(amount: figure?.text ?? amount, merchant: merchant, arrivedBefore: arrivedBefore)
         case .unreadable, .empty:
             break
         }
         if let expense { await ExpenseRecorder.addPlace(to: expense, by: .wallet, in: context) }
         // What the dialog and the guide say: only the figure that was read («MXN 300.00»), not
         // the whole payment when that is what was connected («ALL 2 GO MXN 300.00», 2026-11-18).
-        let shown = CaptureText.shown(amount)
+        let shown = figure?.text ?? amount
         // What Siri or Atajos says: in English the currency goes by its name (2026-11-18).
         let said = Self.aloud(shown)
         switch outcome {
@@ -88,7 +93,7 @@ struct LogExpenseIntent: AppIntent {
             // so it is kept as a payment, with its shop and card, and the advice about «Importe»
             // would be wrong (2026-11-18).
             if WalletNotice.mentionsMoney(amount) {
-                UnreadNotice.noteUnsaved(amount: amount, merchant: merchant, card: card)
+                UnreadNotice.note(amount, always: true, merchant: merchant, card: card)
                 throw CaptureError.unreadableAmount(amount)
             }
             // Seen for real: the whole Wallet payment connected here arrives as just the
@@ -105,7 +110,7 @@ struct LogExpenseIntent: AppIntent {
             throw CaptureError.empty
         case .maybeRepeated(let merchant):
             let shop = Expense.shownMerchant(merchant)
-            return .result(dialog: "Anotado: \(said) en \(shop). Es igual a uno de hace unos minutos: revísalo en Al día.")
+            return .result(dialog: "Anotado: \(said) en \(shop). Es igual a uno de hace unos minutos: revísalo en Spendiem.")
         case .saved(let merchant):
             let shop = Expense.shownMerchant(merchant)
             // Only what was saved: the owner doesn't want the budget in the notice (2026-10-21).
@@ -139,10 +144,10 @@ enum CaptureError: Error, CustomLocalizedStringResourceConvertible {
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .empty: "Wallet mandó el pago sin monto. Agrégalo a mano con «+» en Al día."
-        case .storeUnavailable: "Al día no pudo abrir tus gastos. Abre la app para ver qué hacer."
+        case .empty: "El pago llegó sin un monto válido. Revisa el aviso en Hoy."
+        case .storeUnavailable: "Spendiem no pudo abrir tus gastos. Abre la app para ver qué hacer."
         case .storeUnavailableKept:
-            "Al día no pudo abrir tus gastos y no lo anoté. Quedó pendiente en Hoy: abre la app para ver qué hacer."
+            "Spendiem no pudo abrir tus gastos y no lo anoté. Quedó pendiente en Hoy: abre la app para ver qué hacer."
         case .saveFailed: "No pude guardar este gasto. Quedó pendiente en Hoy para que lo anotes a mano."
         case .unreadableAmount(let text):
             "No pude leer el importe «\(text)». Quedó pendiente en Hoy para que lo anotes a mano."

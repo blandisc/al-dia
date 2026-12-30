@@ -18,10 +18,10 @@ struct SecondAuditDataTests {
     @Test("A las 21:00 en México el respaldo lleva la fecha de hoy, no la de mañana")
     func namesUseTheLocalDay() {
         let night = mx(2026, 3, 7, 21, 5)
-        #expect(BackupRetention.fileName(for: night, timeZone: mexico) == "al-dia-2026-03-07.aldia")
-        #expect(BackupRetention.partialName(for: night, timeZone: mexico) == "al-dia-solo-gastos-2026-03-07.aldia")
-        #expect(BackupRetention.safetyName(for: night, timeZone: mexico) == "al-dia-antes-de-restaurar-2026-03-07T210500.aldia")
-        #expect(BackupRetention.asideName(for: night, timeZone: mexico) == "al-dia-aparte-2026-03-07T210500.aldia")
+        #expect(BackupRetention.fileName(for: night, timeZone: mexico) == "spendiem-2026-03-07.spendiem")
+        #expect(BackupRetention.partialName(for: night, timeZone: mexico) == "spendiem-solo-gastos-2026-03-07.spendiem")
+        #expect(BackupRetention.safetyName(for: night, timeZone: mexico) == "spendiem-antes-de-restaurar-2026-03-07T210500.spendiem")
+        #expect(BackupRetention.asideName(for: night, timeZone: mexico) == "spendiem-aparte-2026-03-07T210500.spendiem")
     }
 
     @Test("Ninguno de los nombres aparte lo toca la limpieza")
@@ -42,7 +42,7 @@ struct SecondAuditDataTests {
         japanese.timeZone = mexico
         let day = mx(2026, 3, 7)
         #expect(japanese.component(.year, from: day) != 2026, "El calendario japonés numera otro año")
-        #expect(BackupRetention.fileName(for: day, timeZone: mexico) == "al-dia-2026-03-07.aldia")
+        #expect(BackupRetention.fileName(for: day, timeZone: mexico) == "spendiem-2026-03-07.spendiem")
     }
 
     // MARK: Un respaldo vacío no pisa el bueno (2)
@@ -303,5 +303,8 @@ struct SecondAuditDataTests {
         // the content never decides; neither is deleted.
         #expect(FixedTwins.keeper([first, first]) == nil)
         #expect(FixedTwins.keeper([first, first, later]) == nil)
+        // La misma fila, redondeada por iCloud al restaurar; y dos de verdad, lo más cerca que nacen.
+        #expect(FixedTwins.keeper([first, first.addingTimeInterval(0.000_000_2)]) == nil)
+        #expect(FixedTwins.keeper([first.addingTimeInterval(0.000_001), first]) == 1)
     }
 }

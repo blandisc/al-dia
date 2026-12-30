@@ -92,10 +92,9 @@ struct AmountInputField: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // Trimmed to the digits, as `heroFigure()`: the figure stays put between typed and shown.
+        // Only the optical left edge of heroFigure(): the field needs its full line between
+        // the currency menu and the suggestions, including the cursor's and the tap's room.
         .padding(.leading, size == .hero ? Theme.Space.outset : Theme.Space.none)
-        .padding(.top, size == .hero ? Theme.Space.heroTrimTop : Theme.Space.none)
-        .padding(.bottom, size == .hero ? Theme.Space.heroTrim : Theme.Space.none)
         .anchorsRowSeparator()
     }
 
@@ -129,6 +128,7 @@ struct AmountInputField: View {
             .multilineTextAlignment(alignment)
             .foregroundStyle(tint)
             .keyboardType(.decimalPad)
+            .frame(minHeight: size == .hero ? Theme.Size.tapTarget : nil)
             .modifier(GroupsThousands(typed: $typed, text: $text, onPaste: onPaste, onUnreadablePaste: onUnreadablePaste))
             .anchorsRowSeparator()
             .accessibilityIdentifier(identifier ?? "")

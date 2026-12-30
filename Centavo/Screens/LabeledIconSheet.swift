@@ -65,7 +65,7 @@ struct LabeledIconSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SaveForm {
                 Section {
                     HStack(spacing: Theme.Space.m) {
                         Image(systemName: icon.isEmpty ? (icons.first ?? "tag") : icon)
@@ -77,9 +77,11 @@ struct LabeledIconSheet: View {
                             .ticketField()
                             .textInputAutocapitalization(.words)
                             .focused($nameFocused)
+                            .saveFieldHeight(.name)
                             .submitLabel(.done)
                             .accessibilityIdentifier("nombre-nuevo")
                     }
+                    .id(SaveField.name)
                 } header: {
                     Text("Nombre").ticketCaption()
                 } footer: {
@@ -117,12 +119,11 @@ struct LabeledIconSheet: View {
                 }
             }
             .ticketForm()
-            // Like the other sheets: moving the form puts the keyboard away, so every icon shows.
-            .scrollDismissesKeyboard(.immediately)
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle(title)
             .saveBar(saveSummary,
-                     enabled: !trimmed.isEmpty && !isTaken, identifier: "guardar-nuevo", action: save)
+                     enabled: !trimmed.isEmpty && !isTaken, identifier: "guardar-nuevo",
+                     focused: nameFocused ? .name : nil, action: save)
             .toolbar {
                 CloseItem {
                     if hasChanges { askingDiscard = true } else { dismiss() }

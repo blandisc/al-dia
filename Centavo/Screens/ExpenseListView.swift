@@ -31,28 +31,12 @@ struct ExpenseListView: View {
     private func countStore() {
         storeCount = (try? context.fetchCount(FetchDescriptor<Expense>())) ?? storeCount
     }
-    /// The newest payment the Wallet automation saved (only it keeps the raw text). Asked of
-    /// the store, one row, instead of scanning every expense on each redraw.
-    @Query(Self.latestCapture) private var latestCaptures: [Expense]
-    @AppStorage(WalletWatch.lastArrivalKey) private var walletArrival: Double = 0
-    @AppStorage(CaptureArrival.sessionKey) private var guideOpened: Double = 0
-    @AppStorage(CaptureArrival.firstKey) private var firstArrival: Double = 0
+    // A row may come from iCloud or a restored backup, even on an established phone.
+    // These local keys contain dots. Reload with the pending list on return.
+    @State private var walletArrival = UserDefaults.standard.double(forKey: WalletWatch.lastArrivalKey)
+    @State private var guideOpened = UserDefaults.standard.double(forKey: CaptureArrival.sessionKey)
+    @State private var firstArrival = UserDefaults.standard.double(forKey: CaptureArrival.firstKey)
 
-    /// Before the remembered arrival existed, only the store knew: carry it over once, so
-    /// deleting those payments later can't make Wallet look disconnected.
-    private func rememberWalletArrival() {
-        guard walletArrival <= 0, let newest = latestCaptures.first?.date else { return }
-        WalletWatch.noteArrival(newest)
-    }
-
-    private static var latestCapture: FetchDescriptor<Expense> {
-        var descriptor = FetchDescriptor<Expense>(
-            predicate: #Predicate { $0.rawAmount != nil },
-            sortBy: [SortDescriptor(\.date, order: .reverse)]
-        )
-        descriptor.fetchLimit = 1
-        return descriptor
-    }
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(BudgetStore.key) private var storedBudget = ""
@@ -112,6 +96,8 @@ struct ExpenseListView: View {
     @State private var searchOpen = false
     /// A file read whose rows include some that look repeated: asked about before saving.
     @State private var pendingImport: PendingImport?
+    /// Asked to import while iCloud was still bringing expenses down.
+    @State private var importTooSoon = false
     /// A change made here (delete, undo, a category) that couldn't be saved.
     @State private var saveProblem: SaveProblem?
     /// Fixed expenses whose first charge is still to come (`FixedPlan`).
@@ -124,8 +110,13 @@ struct ExpenseListView: View {
     @AppStorage(Subscription.dismissedKey, store: SubscriptionBook.defaults) private var storedDismissed = ""
     @State private var subscriptionRoute: SubscriptionRoute?
     @State private var showingSettings = false
+    /// What is new, and the links that came in (`NewsWatch`).
+    @State private var showingNews = false
+    @State private var linksOpened = 0
+    /// «Avisarme antes» › «Pruébalo»: the charge opens at its switch.
+    @State private var noticeIsAsked = false
     /// Ajustes opens on «Respaldo», straight into restoring: the welcome's «Restaurar un respaldo».
-    @State private var settingsOpensRestore = false
+    @State private var settingsOpensRestore: BackupSettingsView.Start?
     /// The launch already decided whether the welcome shows (`.task`).
     @State private var welcomeDecided = false
     /// The welcome already looks like «Hoy» and is fading over it: drawn now, or the fade went
@@ -135,11 +126,17 @@ struct ExpenseListView: View {
     /// restore worked after this (`finishWelcomeRestore`, 2026-11-19).
     @State private var welcomeRestoreSince: Date?
     @State private var backupWarning: String?
+    @State private var phone = NewPhone.shared
+    @AppStorage(RestoreJournal.outcomeKey) private var restoreOutcome = ""
     /// «Guardar dónde pagas» is on and the iPhone doesn't let it (`PaymentPlace.warning`).
     @State private var placeWarning: String?
-    /// «Cómo funciona», and where its «Pruébalo» goes once it has closed.
-    @State private var showingTutorial = false
-    @State private var afterTutorial: TutorialDestination?
+    @State private var activeGuide: GuideLocation?
+    private enum GuideImport { case requested, presented }
+    @State private var guideImport: GuideImport?
+    @State private var guideLocation = GuideLocation()
+    @State private var trying: GuideDestination?
+    /// The guide and news links wait for the actual dismissal, including a slow transition.
+    @State private var settingsDestination: NewsPlace?
     /// Where the welcome said to go, opened once it has gone (two covers can't overlap).
     @State private var afterOnboarding: OnboardingExit?
     @AppStorage(WalletWatch.key) private var ignoresWallet = false
@@ -187,7 +184,7 @@ struct ExpenseListView: View {
         let old = primaryCurrency
         if code != old, BudgetStore.amount(from: storedBudget) != nil {
             let originals = (try? context.fetch(HomeModel.originals)) ?? []
-            let items = FixedOutlook.items(originals: originals, plans: FixedPlan.decode(storedPlans), now: now)
+            let items = FixedOutlook.items(originals: originals, plans: ChargeWays.plans(besides: originals, now: now), now: now)
             fixedLeftBehind = items.filter { CurrencyResolver.isoCode(for: $0.currency, primary: old) == old }.count
             previousCurrency = old
             currencyChanged = true
@@ -236,8 +233,8 @@ struct ExpenseListView: View {
         let offset = shownOffset
         let isCurrent = offset == 0
         let viewed = viewedMonth(offset)
-        let lastCapture = WalletWatch.lastCapture(stored: walletArrival, newestInStore: latestCaptures.first?.date)
-        let health = CaptureArrival.health(lastCapture: lastCapture, session: guideOpened, first: firstArrival, now: now)
+        let lastCapture = CaptureArrival.date(walletArrival)
+        let health = CaptureArrival.health(lastCapture: lastCapture, session: guideOpened, first: firstArrival, now: AppClock.now)
 
         NavigationStack {
             // In stages: as one chain, the CI's compiler gave up type-checking it in reasonable time.
@@ -250,7 +247,7 @@ struct ExpenseListView: View {
                                        currency: primaryCurrency,
                                        mode: storedMode, whereItGoesStyle: whereItGoesStyle,
                                        ignoresWallet: ignoresWallet, backupWarning: backupWarning,
-                                       placeWarning: placeWarning),
+                                       placeWarning: placeWarning, isArriving: phone.isArriving),
                 catalog: model.catalog(categories: storedCategories, hidden: storedHiddenCategories,
                                        sources: storedSources, categoryColors: storedCategoryColors,
                                        sourceColors: storedSourceColors),
@@ -270,7 +267,7 @@ struct ExpenseListView: View {
             // first expense on top, so closing «Nuevo gasto» left the figure out of sight
             // (2026-12-23). Only the search types here.
             .ignoresSafeArea(searchOpen ? [] : .keyboard)
-            .modifier(TopSearch(text: Bindable(model).searchText, isOpen: $searchOpen) { model.query = $0 })
+            .modifier(TopSearch(text: Bindable(model).searchText, isOpen: $searchOpen, fromGuide: trying == .search) { model.query = $0 })
             .modifier(RefreshesOnSave(model: model))
             .modifier(CountsStore(newest: newestRows.first?.persistentModelID,
                                   oldest: oldestRows.first?.persistentModelID, recount: countStore))
@@ -295,12 +292,18 @@ struct ExpenseListView: View {
             let withBars = content
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    // «Al día. Punto.»
+                    // «Spendiem. Punto.»
                     BarSignature(model: model, viewed: viewed, isCurrent: isCurrent)
-                        .clearOfFold(newestRows.isEmpty ? nil : fold)
+                        .clearOfFold(fold)
                         // The «+» is read after the whole list: from the top, VoiceOver offers it
                         // here, the first thing on the screen (2026-11-18).
                         .accessibilityAction(named: "Anotar gasto") { adding = true }
+                }
+                if trying == .home || trying == .calendar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Volver al tema", systemImage: "xmark") { returnToGuide() }
+                            .accessibilityIdentifier("guia-volver")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -323,12 +326,15 @@ struct ExpenseListView: View {
                         }
                         Section {
                             Button("Conectar Wallet", systemImage: "wallet.pass") { showingSetup = true }
-                            Button("Cómo funciona", systemImage: "play.rectangle") { showingTutorial = true }
+                            Button("Cómo usar Spendiem", systemImage: "book") { startGuide() }
                             Button("Ajustes", systemImage: "gearshape") { showingSettings = true }
                         }
                     } label: {
                         Label("Más", systemImage: "ellipsis")
                     }
+                    // With the largest type and the iPhone Duo open upright, the system's menu ran off
+                    // the left of the screen and cut its words (2026-12-25).
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
                 // Search and the brass «+» in the system's bottom bar, as Notes does.
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -354,7 +360,10 @@ struct ExpenseListView: View {
                         .disabled(offset >= latestOffset)
                 }
             }
-            .sheet(isPresented: $showingSetup) { SetupGuideView() }
+            .onChange(of: searchOpen) { _, open in
+                if !open, trying == .search { returnToGuide() }
+            }
+            .sheet(isPresented: $showingSetup, onDismiss: { finished(.wallet) }) { SetupGuideView() }
             // The widgets' «+» and «Fijar presupuesto» (`centavo://anotar`, `centavo://presupuesto`).
             .onOpenURL { openLink($0) }
             .onChange(of: storedBudget) { WidgetBridge.refresh() }
@@ -365,7 +374,7 @@ struct ExpenseListView: View {
             // The widgets get the new rule with the snapshot, and redraw.
             .onChange(of: storedMode) { WidgetBridge.refresh() }
             .onChange(of: adding) { _, isUp in if isUp { model.holdNumbers() } }
-            .sheet(isPresented: $adding, onDismiss: sheetGone) {
+            .sheet(isPresented: $adding, onDismiss: { sheetGone(); finished(.expense) }) {
                 // Adding while looking at a past month puts the expense in that month. A pending
                 // payment being written down fills the sheet with what was read of it, and goes
                 // from the list only when the sheet says it saved.
@@ -381,15 +390,19 @@ struct ExpenseListView: View {
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
                 .receive(on: DispatchQueue.main)) { _ in reloadPending() }
             .onChange(of: now) { _, _ in reloadPending() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                recoverAfterUnlock()
+            }
             .sheet(item: $editing) { ExpenseEditorView(expense: $0, onDelete: { delete($0) }) }
             let withSheets = withBars
-            .sheet(isPresented: $showingBudget) {
+            .sheet(isPresented: $showingBudget, onDismiss: { finished(.budget) }) {
                 BudgetSheet(stored: $storedBudget, storedMode: $storedMode, currency: primaryCurrency) { budget, mode in
                     // This month, asked of the store: only its rows and the fixed expenses.
-                    TodayBudget.pace(budget: budget,
+                    let originals = (try? context.fetch(HomeModel.originals)) ?? []
+                    return TodayBudget.pace(budget: budget,
                                      rows: (try? context.fetch(HomeModel.monthRows(of: now))) ?? [],
-                                     originals: (try? context.fetch(HomeModel.originals)) ?? [],
-                                     plans: FixedPlan.decode(storedPlans),
+                                     originals: originals,
+                                     plans: ChargeWays.plans(besides: originals, now: now),
                                      primary: primaryCurrency, month: now, now: now, mode: mode,
                                      history: storedHistory, in: context)
                 }
@@ -410,6 +423,7 @@ struct ExpenseListView: View {
             .modifier(ImportQuestionAlert(pending: $pendingImport) { asked, repeated in
                 importMessage = importText(asked.text, repeated: repeated)
             })
+            .modifier(ImportTooSoonAlert(isPresented: $importTooSoon) { importing = true })
             // A new month, by the arrows or by midnight on the 1st, starts unfiltered.
             .onChange(of: viewed) { _, _ in selectedDay = nil; selectedCategory = nil }
             // Another view starts unfiltered: what was picked may not be on it.
@@ -418,21 +432,54 @@ struct ExpenseListView: View {
             .overlay(alignment: .bottom) { undoOverlay }
             .modifier(KeepsTime(now: $now, monthOffset: $monthOffset, context: context))
             withSheets
-            .modifier(CatalogsSheet(isPresented: $showingCatalogs))
-            .sheet(isPresented: $showingFixed) { ChargesView() }
-            .sheet(item: $subscriptionRoute) { SubscriptionSheet(route: $0) }
+            .modifier(CatalogsSheet(isPresented: $showingCatalogs, closed: { finished(.catalogs) }))
+            .sheet(isPresented: $showingFixed, onDismiss: { finished(.charges) }) { ChargesView() }
+            .sheet(item: $subscriptionRoute, onDismiss: { noticeIsAsked = false; finished(.charges) }) {
+                SubscriptionSheet(route: $0).environment(\.opensAtNotice, noticeIsAsked)
+            }
             .modifier(PlaceWatch(warning: $placeWarning, waits: welcomeHides || showingOnboarding))
-            .modifier(BackupWatch(warning: $backupWarning, now: now, settingsShown: showingSettings))
+            .modifier(BackupWatch(warning: $backupWarning, now: now, settingsShown: showingSettings, waits: welcomeHides || showingOnboarding,
+                                  hasExpenses: !newestRows.isEmpty))
+            .modifier(RecoveryWatch(phone: phone, isTaken: presentsSomething || welcomeHides || !welcomeDecided,
+                                    recovered: settleCurrency, openBackups: { settingsOpensRestore = .list; showingSettings = true }))
             .sheet(isPresented: $showingSettings, onDismiss: {
-                settingsOpensRestore = false
+                settingsOpensRestore = nil
                 finishWelcomeRestore()
+                if let place = settingsDestination {
+                    settingsDestination = nil
+                    if trying == .settings || trying == .backup {
+                        if place == .wallet { trying = .wallet }
+                        else if place == .charges || place == .notice { trying = .charges }
+                    }
+                    openNews(place)
+                } else if guideImport == .requested {
+                    // The picker and its confirmation belong to the same visit to Settings.
+                    guideImport = .presented
+                    startImport()
+                } else if trying == .settings || trying == .backup {
+                    returnToGuide()
+                }
             }) {
                 SettingsView(currency: primaryCurrency, setCurrency: setPrimary,
                              health: health,
-                             openGuide: { afterSettings { showingSetup = true } },
-                             importCSV: { afterSettings { importing = true } },
+                             openGuide: { leaveSettings(for: .wallet) },
+                             importCSV: importFromSettings,
                              opensRestore: $settingsOpensRestore)
+                    .environment(\.openNews, OpenNews { leaveSettings(for: $0) })
             }
+            .onChange(of: isCovered) { _, covered in
+                guard guideImport == .presented, !covered else { return }
+                // Allow any follow-up alert to appear before returning to the topic.
+                Task {
+                    try? await Task.sleep(for: Theme.Motion.News.handoff)
+                    if guideImport == .presented && !isCovered {
+                        guideImport = nil
+                        returnToGuide()
+                    }
+                }
+            }
+            .modifier(NewsWatch(isShown: $showingNews, isTaken: isCovered || searchOpen, waits: newsWaits,
+                                links: linksOpened, open: openNews))
             .onChange(of: storedPlans) { _, value in
                 if Store.syncsBudget { BudgetSync.push(value, for: FixedPlan.key) }
             }
@@ -441,8 +488,7 @@ struct ExpenseListView: View {
                                           onReview: { showingBudget = true }, onFixed: { showingFixed = true }))
             .task {
                 UnreadNotice.prepare()
-                reloadPending()
-                rememberWalletArrival()
+                recoverAfterUnlock()
                 // A budget changed while the app was closed (iCloud) gets its day now.
                 BudgetStore.settleHistory()
                 // Siri learns the categories it can be asked about («¿Cuánto llevo en Café?»).
@@ -466,7 +512,7 @@ struct ExpenseListView: View {
                 if !ExpenseDraftStore.checkedThisLaunch {
                     ExpenseDraftStore.checkedThisLaunch = true
                     let reopens = !welcomes && ExpenseDraftStore.saved != nil
-                    if reopens, !presentsSomething { adding = true }
+                    if reopens, !isCovered { adding = true }
                 }
                 // Done here before iCloud had the mark (2026-11-02): say so now, or a second phone
                 // with only the currency in iCloud would start the welcome over (independent
@@ -493,21 +539,28 @@ struct ExpenseListView: View {
                     // «Restaurar un respaldo» saved nothing: done only once the restore works
                     // (2026-11-19). Marked now, a cancelled Face ID or file picker left an empty
                     // «Hoy» with no way back to the welcome, and told iCloud this iPhone was set up.
-                    if exit == .restore {
+                    if exit == .restore || exit == .backups {
                         welcomeRestoreSince = AppClock.now
                     } else {
                         onboarded = true
                         if Store.syncsBudget { BudgetSync.markOnboarded() }
                     }
                     afterOnboarding = exit
+                    // Its month is on the way: the rest of «Hoy» is already there when it gets to its place.
+                    if MonthLanding.shared.isComing { showUnderWelcome() }
                     // It already turned into «Hoy» (O7): nothing left to slide away.
                     var leaves = Transaction()
-                    leaves.disablesAnimations = exit == .landed
+                    leaves.disablesAnimations = exit == .landed || MonthLanding.shared.isComing
                     withTransaction(leaves) { showingOnboarding = false }
                 }
             }
-            .fullScreenCover(isPresented: $showingTutorial, onDismiss: openAfterTutorial) {
-                TutorialView { afterTutorial = $0 }
+            .fullScreenCover(item: $activeGuide, onDismiss: tryGuideDestination) { start in
+                UseGuideView(start: start) { location, topic in
+                    guideLocation = location
+                    trying = topic.destination(hasBudget: BudgetStore.amount(from: storedBudget) != nil,
+                                               hasExpenses: !newestRows.isEmpty)
+                    activeGuide = nil
+                }
             }
         }
         // Measured on the whole screen, not on the scroll view: the scroll view takes its
@@ -542,8 +595,8 @@ struct ExpenseListView: View {
             },
             logPending: { logPending($0) },
             discardPending: { removePending($0.id) },
-            discardAllPending: {
-                UnreadNotice.clear()
+            discardAllPending: { ids in
+                UnreadNotice.remove(ids)
                 reloadPending()
             },
             setPrimary: { setPrimary($0) },
@@ -616,6 +669,8 @@ private struct HomeSettings: Equatable {
     /// The daily backup failed or is days late (`DailyBackup.warning`); `nil` while it's fine.
     let backupWarning: String?
     let placeWarning: String?
+    /// iCloud is still bringing a new iPhone's expenses (`NewPhone`).
+    let isArriving: Bool
 }
 
 /// Asks for the location where «Guardar dónde pagas» is on and this iPhone was never asked (a new
@@ -631,7 +686,8 @@ private struct PlaceWatch: ViewModifier {
         let access = PaymentPlace.access
         warning = PaymentPlace.warning(isOn: savesPlace, access: access)
         // Only in front: iOS drops the question of an app in the background.
-        guard !waits, scenePhase == .active, PaymentPlace.asksOnOpening(isOn: savesPlace, access: access) else { return }
+        guard !waits, scenePhase == .active, PaymentPlace.asksOnOpening(isOn: savesPlace, access: access,
+                                                                               hasAsked: PaymentPlace.hasAsked) else { return }
         PaymentPlace.requestPermission()
     }
 
@@ -643,6 +699,21 @@ private struct PlaceWatch: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: PaymentPlace.permissionChanged)) { _ in
                 warning = PaymentPlace.warning(isOn: savesPlace, access: PaymentPlace.access)
             }
+    }
+}
+
+/// «Siguen bajando de iCloud», on a new iPhone and only while it is true (CI-1). Quiet: nothing is
+/// asked of anyone, and each expense shows up in its place.
+private struct ArrivingRow: View {
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            NoteText("Tus gastos siguen bajando de iCloud", color: Theme.ink)
+            Spacer(minLength: Theme.Space.none)
+        }
+        .frame(minHeight: Theme.Size.tapTarget)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("aviso-bajando")
     }
 }
 
@@ -662,7 +733,7 @@ private struct HomeActions {
     /// The payments the capture couldn't write down (`PendingPaymentsPanel`).
     let logPending: (PendingPayment) -> Void
     let discardPending: (PendingPayment) -> Void
-    let discardAllPending: () -> Void
+    let discardAllPending: (Set<UUID>) -> Void
     let setPrimary: (String) -> Void
     let edit: (Expense) -> Void
     /// A charge, or what asks about one (SU2).
@@ -785,6 +856,7 @@ private struct HomeContent: View, Equatable {
                 health: health, pending: pending,
                 backupWarning: isCurrent ? settings.backupWarning : nil,
                 placeWarning: isCurrent ? settings.placeWarning : nil,
+                isArriving: isCurrent && settings.isArriving,
                 entrance: entrance, model: model, actions: actions
             )
         }
@@ -829,7 +901,7 @@ private struct HomeContent: View, Equatable {
             }
         }
         // Another month starts at its top, where its figure is (M1, 2026-12-23).
-        .onChange(of: viewed) { _, _ in
+        .onChange(of: ListTop(viewed: viewed, asked: model.topsAsked)) { _, _ in
             Theme.Motion.instantly { scroll.scrollTo(edge: .top); topScroll.scrollTo(edge: .top) }
         }
         // Folding or unfolding lays the list out again: it goes back to the row it was on.
@@ -902,12 +974,17 @@ private struct HomeContent: View, Equatable {
     }
 }
 
+private struct ListTop: Equatable {
+    let viewed: Date
+    let asked: Int
+}
+
 private struct PickedFilter: Equatable {
     let day: Int?
     let category: CategoryShare?
 }
 
-/// «al día.» in the bar; on another month whose head scrolled away, that month: «noviembre.»
+/// «spendiem.» in the bar; on another month whose head scrolled away, that month: «noviembre.»
 /// (M1, 2026-12-23). A view of its own, so scrolling past the head redraws it and not the screen.
 private struct BarSignature: View {
     let model: HomeModel
@@ -927,7 +1004,7 @@ private struct BarSignature: View {
             if namesMonth {
                 Signature(month, spoken: month).transition(.opacity)
             } else {
-                Signature("al día", spoken: "Al día").transition(.opacity)
+                Signature("spendiem", spoken: "Spendiem").transition(.opacity)
             }
         }
         .animation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion), value: namesMonth)
@@ -1030,6 +1107,7 @@ private struct HomeHeader: View {
     let pending: [PendingPayment]
     let backupWarning: String?
     let placeWarning: String?
+    let isArriving: Bool
     let entrance: Entrance
     let model: HomeModel
     let actions: HomeActions
@@ -1108,6 +1186,8 @@ private struct HomeHeader: View {
                         .ticketRow(bottom: Theme.Space.xl)
                 }
             }
+            // Beside the figure, which isn't whole yet: under Wallet's card nobody saw it (CI-1).
+            if showsMonth, isArriving { ArrivingRow().ticketRow() }
             // Under the figure, the carousel in every view (owner, 2026-10-30): on the left the
             // boleto, on the right the calendar, the tabs under both, and then «En qué se va» in
             // Lista or Mosaico. A budget with nothing written down yet has it too, empty: its days
@@ -1412,6 +1492,7 @@ private struct CurrencySuggestionRow: View {
 /// «Pagos y categorías», and pushing what changes there to iCloud like the budget.
 private struct CatalogsSheet: ViewModifier {
     @Binding var isPresented: Bool
+    let closed: () -> Void
     @AppStorage(UserCatalog.sourcesKey) private var sources = ""
     @AppStorage(UserCatalog.defaultSourceKey) private var defaultSource = ""
     @AppStorage(UserCatalog.categoriesKey) private var categories = ""
@@ -1419,7 +1500,7 @@ private struct CatalogsSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $isPresented) { CatalogSettingsView() }
+            .sheet(isPresented: $isPresented, onDismiss: closed) { CatalogSettingsView() }
             .onChange(of: sources) { _, value in push(value, UserCatalog.sourcesKey) }
             .onChange(of: defaultSource) { _, value in push(value, UserCatalog.defaultSourceKey) }
             .onChange(of: hidden) { _, value in push(value, UserCatalog.hiddenCategoriesKey) }
@@ -1442,6 +1523,7 @@ private struct CatalogsSheet: ViewModifier {
 private struct TopSearch: ViewModifier {
     @Binding var text: String
     @Binding var isOpen: Bool
+    let fromGuide: Bool
     let settle: (String) -> Void
     /// The list already shows results and not the month.
     @State private var hasSearched = false
@@ -1459,6 +1541,24 @@ private struct TopSearch: ViewModifier {
             // Its own page and not `searchSuggestions`: the system drew those on pure black, in
             // its own type, as if the search opened another app (2026-12-23).
             .overlay { if isEmpty { SearchStart(uncounted: Self.uncounted) { text = Self.uncounted } } }
+            // The system can collapse the toolbar on a folded phone. Keep the
+            // return action above both the suggestion and the results.
+            .safeAreaInset(edge: .top, spacing: Theme.Space.none) {
+                if fromGuide && isOpen {
+                    Button("Volver al tema", systemImage: "chevron.backward") {
+                        text = ""
+                        settle("")
+                        isOpen = false
+                    }
+                    .font(.ticket(.footnoteStrong))
+                    .foregroundStyle(Theme.brass)
+                    .buttonStyle(.tapTarget)
+                    .accessibilityIdentifier("guia-cerrar-busqueda")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.screen)
+                    .background(Theme.background)
+                }
+            }
             .searchToolbarBehavior(.minimize)
             .task(id: text) {
                 let typed = text
@@ -1579,12 +1679,106 @@ private struct BackupWatch: ViewModifier {
     @Binding var warning: String?
     let now: Date
     let settingsShown: Bool
+    /// The welcome is up: nothing to back up yet.
+    let waits: Bool
+    let hasExpenses: Bool
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// What has to be looked at again, and only then.
+    private struct Moment: Equatable { let now: Date, waits: Bool, isFront: Bool }
 
     func body(content: Content) -> some View {
         content
-            // Off the main thread: it reads the keychain and asks iCloud about the newest file.
-            .task(id: now) { warning = await Task.detached { DailyBackup.warning(now: now) }.value }
-            .onChange(of: settingsShown) { _, shown in if !shown { warning = DailyBackup.warning() } }
+            .task(id: Moment(now: now, waits: waits, isFront: scenePhase == .active)) {
+                // Said at once only what the day's backup, about to be made, doesn't fix.
+                let due = DailyBackup.isDue(last: DailyBackup.lastBackup, tried: nil, now: now)
+                if !due || warning != nil { await read() }
+                guard !waits, scenePhase == .active else { return }
+                // Apart, so a minute that passes doesn't stop it halfway (CI-1).
+                await Task { @MainActor in
+                    await NewPhone.shared.settle(in: context)
+                    await DailyBackup.runIfDue(in: context)
+                }.value
+                await read()
+            }
+            .onChange(of: settingsShown) { _, shown in if !shown { warning = DailyBackup.warning(hasExpenses: hasExpenses) } }
+    }
+
+    /// Off the main thread: it reads the keychain and asks iCloud about the newest file.
+    private func read() async {
+        let now = now, hasExpenses = hasExpenses
+        warning = await Task.detached { DailyBackup.warning(now: now, hasExpenses: hasExpenses) }.value
+    }
+}
+
+/// What a new iPhone, or a restore cut short, has to say over a bare «Hoy» (CI-1).
+private struct RecoveryWatch: ViewModifier {
+    @Bindable var phone: NewPhone
+    /// Something else is up: it waits.
+    let isTaken: Bool
+    let recovered: () -> Void
+    let openBackups: () -> Void
+
+    @AppStorage(RestoreJournal.outcomeKey) private var outcome = ""
+    @AppStorage(DailyBackup.passwordInCloudKey) private var passwordInCloud = ""
+    @State private var asked = false
+    @State private var problem = false
+
+    private var restore: RestoreJournal.Outcome? { RestoreJournal.Outcome(rawValue: outcome) }
+
+    // One at a time: how a restore ended, then the backup found, then the question.
+    private var offersBackup: Binding<Bool> {
+        Binding { phone.offersBackup && !isTaken && restore == nil } set: { if !$0 { phone.offersBackup = false } }
+    }
+
+    private var saysPassword: Binding<Bool> {
+        Binding { phone.asksPassword && !isTaken && restore == nil && !phone.offersBackup } set: { if !$0 { phone.asksPassword = false } }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(RestoreOutcomeAlert(isTaken: isTaken))
+            .sheet(isPresented: offersBackup) {
+                RecoverSheet(phone: phone) { phone.finish(); recovered() } openBackups: {
+                    phone.leave()
+                    // The sheet leaves first: two at once, and iOS drops the second.
+                    Task { try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival)); openBackups() }
+                }
+            }
+            .alert("¿Guardar la contraseña de tu respaldo en tu iCloud?", isPresented: saysPassword) {
+                Button("Guardarla en mi iCloud") { Task { await keepPassword() } }
+                Button("No, dejarla como está", role: .cancel) { passwordInCloud = "no"; phone.asksPassword = false }
+            } message: {
+                Text("Si tu contraseña llega al nuevo iPhone por iCloud, no tendrás que escribirla. Quien entre a tu cuenta de iCloud también podría abrir tus respaldos.")
+            }
+            .alert("No se guardó en tu iCloud", isPresented: $problem) {
+                Button("Entendido, cerrar", role: .cancel) {}
+            } message: {
+                Text("Tu contraseña sigue solo en este iPhone. Revisa tu conexión; te lo pregunto otra vez en la próxima.")
+            }
+            .task(id: isTaken) {
+                #if DEBUG
+                if DemoData.asksPassword { phone.asksPassword = true; return }
+                #endif
+                guard !isTaken, !asked, passwordInCloud.isEmpty, Store.syncsBudget else { return }
+                // Not in the first seconds: whoever opens the app came to write something down.
+                try? await Task.sleep(for: Theme.Motion.Restore.beforeAsking)
+                guard !Task.isCancelled else { return }
+                asked = true
+                phone.asksPassword = await Task.detached { DailyBackup.canKeepPasswordInCloud }.value
+            }
+    }
+
+    private func keepPassword() async {
+        phone.asksPassword = false
+        guard await OwnerCheck.confirm(reason: String(localized: "Para guardar en tu iCloud la contraseña del respaldo.")) else { return }
+        let kept = await Task.detached { () -> Bool in
+            guard let password = BackupPassword.read() else { return false }
+            return (try? BackupKeys.live.keepInCloud(password, now: AppClock.now)) != nil
+        }.value
+        if kept { passwordInCloud = "si" } else { problem = true }
     }
 }
 
@@ -1668,7 +1862,7 @@ private struct KeepsTime: ViewModifier {
     /// The next fixed expense still to come (a running one's next charge, or a plan's first).
     private func nextCharge() -> Date? {
         let originals = (try? context.fetch(HomeModel.originals)) ?? []
-        let items = FixedOutlook.items(originals: originals, plans: FixedPlan.saved, now: now)
+        let items = FixedOutlook.items(originals: originals, plans: ChargeWays.plans(besides: originals, now: now), now: now)
         return FixedWake.next(items.map(\.next), after: now)
     }
 
@@ -1754,8 +1948,11 @@ private extension ExpenseListView {
     /// A change made from a row's menu, saved right then.
     func applyChange(_ edit: @escaping (Expense) -> Void, to expense: Expense) {
         withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
+            let said = RecurringExpenses.words(expense)
             edit(expense)
-            _ = persist(retry: { applyChange(edit, to: expense) })
+            // As from its sheet: «No cuenta» on the row of a charge was undone by the other iPhone's.
+            guard persist(settle: { RecurringExpenses.answer(changed: expense, was: said) }, retry: { applyChange(edit, to: expense) }) else { return }
+            if said != RecurringExpenses.words(expense) { RecurringExpenses.keep(changed: expense, from: expense.date) }
         }
     }
 
@@ -1782,36 +1979,86 @@ private extension ExpenseListView {
         reloadPending()
     }
 
-    /// The list as it is kept now.
+    private func recoverAfterUnlock() {
+        if Store.syncsBudget && UIApplication.shared.isProtectedDataAvailable {
+            UnreadNotice.recoverAfterUnlock()
+        }
+        reloadPending()
+    }
+
+    /// Read these together, even when no row was added (opening setup or an unreadable notice).
     private func reloadPending() {
-        let stored = UserDefaults.standard.string(forKey: UnreadNotice.listKey) ?? ""
+        let defaults = UserDefaults.standard
+        let latest = defaults.double(forKey: WalletWatch.lastArrivalKey)
+        let session = defaults.double(forKey: CaptureArrival.sessionKey)
+        let first = defaults.double(forKey: CaptureArrival.firstKey)
+        if latest != walletArrival { walletArrival = latest }
+        if session != guideOpened { guideOpened = session }
+        if first != firstArrival { firstArrival = first }
+        let stored = defaults.string(forKey: UnreadNotice.listKey) ?? ""
         guard stored != pendingStored else { return }
         withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) { pendingStored = stored }
     }
 
     /// Something is already up over «Hoy»: a cover, a sheet, an alert or the file picker.
     private var presentsSomething: Bool {
-        let covers = showingOnboarding || showingTutorial
+        let covers = showingOnboarding || activeGuide != nil
         let sheets = adding || editing != nil || showingSettings || showingSetup || showingBudget
-            || showingFixed || showingCatalogs || importing || pendingDelete != nil
-        let alerts = importMessage != nil || pendingImport != nil || saveProblem != nil || currencyChanged
+            || showingFixed || showingCatalogs || importing || pendingDelete != nil || subscriptionRoute != nil || showingNews
+        let alerts = importMessage != nil || pendingImport != nil || importTooSoon || saveProblem != nil || currencyChanged
             || showingICloudNotice
         return covers || sheets || alerts
+    }
+
+    /// The same, with what a new iPhone asks (`RecoveryWatch`, which looks at `presentsSomething` itself).
+    private var isCovered: Bool { presentsSomething || phone.offersBackup || phone.asksPassword || !restoreOutcome.isEmpty }
+
+    /// What is new waits: the welcome may come, or a payment is waiting to be written down.
+    private var newsWaits: Bool {
+        welcomeHides || !welcomeDecided || !UnreadNotice.pending(stored: pendingStored, now: now).isEmpty
+    }
+
+    /// «Pruébalo»: the real thing, ready to start. It writes nothing down by itself.
+    private func openNews(_ place: NewsPlace) {
+        switch place {
+        case .charges: showingFixed = true
+        case .notice:
+            // The switch is in each charge: the first one there is, or a new one still to write.
+            noticeIsAsked = true
+            subscriptionRoute = NewsCharges.first(in: context, now: now) ?? .add
+        case .guide: startGuide()
+        case .wallet: showingSetup = true
+        // Inside Settings, where its «‹» goes back to.
+        case .backup:
+            settingsOpensRestore = .page
+            showingSettings = true
+        // They open where they are read, from the sheet too.
+        case .report: break
+        }
     }
 
     /// The widgets' «+» and «Fijar presupuesto». Only over a bare «Hoy» (2026-11-18): over
     /// another sheet SwiftUI can't show a second one, the flag stayed on and the sheet came up by
     /// itself later, once the person had closed theirs. What they had open stays as it was.
     private func openLink(_ url: URL) {
-        guard url.scheme == "centavo", !presentsSomething else { return }
+        linksOpened += 1
+        // What is new gives way: whoever taps «+» or a notification came for that.
+        if showingNews {
+            showingNews = false
+            Task { try? await Task.sleep(for: Theme.Motion.News.handoff); openLink(url) }
+            return
+        }
+        guard url.scheme == "centavo", !isCovered else { return }
         switch url.host() {
         case "anotar": adding = true
         case "presupuesto": showingBudget = true
+        // The notification before a charge.
+        case ChargeNotices.chargeHost, ChargeNotices.listHost: subscriptionRoute = ChargeNotices.route(url, in: context)
         default: break
         }
     }
 
-    /// Debug only: screenshots of a sheet, `-centavo-abrir catalogos|fijos|ajustes|anotar|tutorial`.
+    /// Debug only: screenshots of a sheet, `-centavo-abrir catalogos|fijos|ajustes|anotar|guia [-centavo-tema wallet]`.
     private func openRequestedSheet() {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
@@ -1822,7 +2069,9 @@ private extension ExpenseListView {
         case "ajustes": showingSettings = true
         case "anotar": adding = true
         case "presupuesto": showingBudget = true
-        case "tutorial": showingTutorial = true
+        case "guia":
+            let topic = args.firstIndex(of: "-centavo-tema").flatMap { args.dropFirst($0 + 1).first }.flatMap(GuideTopic.init)
+            startGuide(topic)
         default: break
         }
         #endif
@@ -1832,19 +2081,21 @@ private extension ExpenseListView {
         let foundICloud = welcomeFoundICloud
         if foundICloud {
             welcomeFoundICloud = false
-            showingICloudNotice = true
+            // While they come down a line of «Hoy» says it, without stopping anyone (CI-1).
+            showingICloudNotice = !phone.isPending
         }
         let exit = afterOnboarding
         afterOnboarding = nil
         switch exit {
-        case .tutorial: showingTutorial = true
+        case .useGuide: startGuide()
         // Ajustes › Respaldo, already asking to restore (2026-11-19). Not when iCloud brought
         // the setup meanwhile: the data is coming from there, and its notice is what shows (an
         // alert and a sheet asked at once; independent review, 2026-11-19).
-        case .restore:
+        case .restore, .backups:
             guard !foundICloud else { break }
-            settingsOpensRestore = true
+            settingsOpensRestore = exit == .backups ? .list : .newest
             showingSettings = true
+        case .recovered: settleCurrency()
         case .home, .landed, nil: break
         }
     }
@@ -1881,7 +2132,7 @@ private extension ExpenseListView {
     /// currency over the other iPhone's. Not once the welcome saved (`onboarded`): that is this
     /// phone's own setup. The expenses may still be on their way, so only iCloud's settings count.
     private func welcomeFoundSetup() {
-        guard showingOnboarding, !onboarded, Store.syncsBudget, BudgetSync.hasSetupElsewhere else { return }
+        guard showingOnboarding, !onboarded, !phone.isBusy, Store.syncsBudget, BudgetSync.hasSetupElsewhere else { return }
         onboarded = true
         BudgetSync.markOnboarded()
         afterOnboarding = nil
@@ -1889,30 +2140,79 @@ private extension ExpenseListView {
         showingOnboarding = false
     }
 
-    /// «Pruébalo» in «Cómo funciona»: what it asked for, once the stories are gone.
-    private func openAfterTutorial() {
-        guard let destination = afterTutorial else { return }
-        afterTutorial = nil
-        switch destination {
+    private func startGuide(_ topic: GuideTopic? = nil) {
+        guideLocation = GuideLocation(path: topic.map { [$0] } ?? [], tips: topic?.lesson.group == .trucos)
+        returnToGuide()
+    }
+
+    private func finished(_ place: GuideDestination) {
+        if trying == place { returnToGuide() }
+    }
+
+    private func returnToGuide() {
+        trying = nil
+        activeGuide = guideLocation
+    }
+
+    /// Reuse the actual presentations, including their save, cancel and interactive dismiss paths.
+    private func tryGuideDestination() {
+        guard let trying else { return }
+        switch trying {
+        case .wallet: showingSetup = true
         case .budget: showingBudget = true
+        case .charges: showingFixed = true
+        case .catalogs: showingCatalogs = true
+        case .expense: adding = true
         case .settings: showingSettings = true
+        case .backup: openNews(.backup)
+        case .search: searchOpen = true
+        case .home, .calendar:
+            searchOpen = false
+            (model.searchText, model.query) = ("", "")
+            goToMonth(0)
+            (selectedDay, selectedCategory) = (nil, nil)
+            model.carousel.go(to: trying == .calendar ? CarouselMotion.pageCount - 1 : 0, reduceMotion: true)
+            Task {
+                try? await Task.sleep(for: Theme.Motion.News.handoff)
+                model.topsAsked += 1
+            }
+        case .siri, .homeScreen, .lockScreen, .actionButton:
+            // System surfaces have directions in place of a deep link.
+            returnToGuide()
+        }
+    }
+
+    private func leaveSettings(for place: NewsPlace) {
+        guard showingSettings, settingsDestination == nil else { return }
+        settingsDestination = place
+        showingSettings = false
+    }
+
+    private func importFromSettings() {
+        if trying == .settings || trying == .backup {
+            guideImport = .requested
+            showingSettings = false
+        } else {
+            afterSettings(startImport)
         }
     }
 
     /// Closes «Ajustes», then does what was asked from it: two sheets can't be up at once.
     private func afterSettings(_ action: @escaping () -> Void) {
         showingSettings = false
-        Task { try? await Task.sleep(for: .milliseconds(450)); if !presentsSomething { action() } }
+        Task { try? await Task.sleep(for: .milliseconds(450)); if !isCovered { action() } }
     }
 
     /// A category picked from the long press: a choice, remembered for the place, as in the sheet.
     private func setCategory(_ name: String, of expense: Expense) {
         let picked = expense.category == name ? nil : name
         withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
+            let said = RecurringExpenses.words(expense)
             expense.categorySource = picked == nil ? Expense.clearedCategory : nil
             expense.category = picked
             UserCatalog.learnCategory(picked, for: expense.merchant)
-            _ = persist(retry: { setCategory(name, of: expense) })
+            guard persist(settle: { RecurringExpenses.answer(changed: expense, was: said) }, retry: { setCategory(name, of: expense) }) else { return }
+            if said != RecurringExpenses.words(expense) { RecurringExpenses.keep(changed: expense, from: expense.date) }
         }
     }
 
@@ -1958,7 +2258,7 @@ private extension ExpenseListView {
         if let copied = lastCopy {
             UndoBar(text: copied.text, identifier: "deshacer-copia") { undoCopy(copied) }
                 .modifier(UndoBarPlacement(id: copied.id, spoken: copied.spoken,
-                                           reduceMotion: reduceMotion, isCovered: presentsSomething, fold: newestRows.isEmpty ? nil : fold) {
+                                           reduceMotion: reduceMotion, isCovered: isCovered, fold: newestRows.isEmpty ? nil : fold) {
                     if lastCopy?.id == copied.id { lastCopy = nil }
                 })
         } else if let deleted = lastDeleted {
@@ -1969,13 +2269,14 @@ private extension ExpenseListView {
             }
                 .modifier(UndoBarPlacement(id: deleted.id,
                                            spoken: String(localized: "Borraste \(name). Puedes deshacerlo."),
-                                           reduceMotion: reduceMotion, isCovered: presentsSomething, fold: newestRows.isEmpty ? nil : fold) {
+                                           reduceMotion: reduceMotion, isCovered: isCovered, fold: newestRows.isEmpty ? nil : fold) {
                     if lastDeleted?.id == deleted.id { lastDeleted = nil }
                 })
         }
     }
 
-    func delete(_ expense: Expense) {
+    func delete(_ picked: Expense) {
+        let taken = RecurringExpenses.Deletion(picked, in: context), expense = taken.expense
         let snapshot = DeletedExpense(expense, charge: RepeatSwitch.onlyPaid(by: expense, in: context))
         // Deleting a past month's last expense leaves that month on screen, empty, instead of
         // jumping to this one under «Deshacer» (2026-11-18).
@@ -1985,8 +2286,11 @@ private extension ExpenseListView {
         let saved = withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
             let gone = PairedSave.Row(expense)
             context.delete(expense)
-            return persist(gone: gone, settle: { if let charge = snapshot.charge { SubscriptionBook.remove(charge.id) } },
-                           retry: { delete(expense) })
+            return persist(gone: gone, settle: {
+                if let charge = snapshot.charge { SubscriptionBook.remove(charge.id) }
+                taken.settle()
+            },
+                           retry: { delete(picked) })
         }
         guard saved else { return }
         countStore()
@@ -2002,13 +2306,22 @@ private extension ExpenseListView {
         guard let expense = deleted.make() else { return }
         let saved = withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
             context.insert(expense)
-            return persist(after: expense, settle: { if let charge = deleted.charge { SubscriptionBook.restore(charge) } },
+            return persist(after: expense, settle: {
+                if let charge = deleted.charge { SubscriptionBook.restore(charge) }
+                RecurringExpenses.answer(putBack: expense)
+            },
                            retry: { restore(deleted) })
         }
         guard saved else { return }
         model.storeSaved()
         countStore()
         withAnimation(Theme.Motion.undo) { lastDeleted = nil }
+    }
+
+    /// The file is compared with what is on the phone: with half of iCloud still to come, the
+    /// other half ended up twice. Asked first, as before restoring a backup (2026-12-24).
+    private func startImport() {
+        if CloudImport.isPending { importTooSoon = true } else { importing = true }
     }
 
     /// Reads the chosen file and says plainly what happened. `nil` when there's a question to
@@ -2035,7 +2348,7 @@ private extension ExpenseListView {
         do {
             return try ExpenseImporter.importCSV(text, into: context, repeated: repeated).text
         } catch CSVImporter.Failure.notOurFile {
-            return String(localized: "Ese archivo no es un CSV exportado de Al día (le falta el encabezado Fecha, Comercio, Monto, Moneda).",
+            return String(localized: "Ese archivo no es un CSV exportado de Spendiem (le falta el encabezado Fecha, Comercio, Monto, Moneda).",
                           comment: "Fecha, Comercio, Monto, Moneda are the CSV's column names: keep them in Spanish")
         } catch {
             return String(localized: "No se pudo guardar lo importado. Intenta de nuevo.")
@@ -2047,6 +2360,27 @@ private extension ExpenseListView {
 struct PendingImport: Equatable {
     var text: String
     var question: ExpenseImporter.Question
+}
+
+/// «iCloud sigue bajando tus gastos», before choosing the file.
+private struct ImportTooSoonAlert: ViewModifier {
+    @Binding var isPresented: Bool
+    let anyway: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("iCloud sigue bajando tus gastos", isPresented: $isPresented) {
+            Button("Esperar", role: .cancel) {}
+            Button("Importar de todos modos", role: .destructive) {
+                // The alert is still closing: a moment before the file picker.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
+                    anyway()
+                }
+            }
+        } message: {
+            Text("Si importas ahora, algunos gastos pueden quedar repetidos. Con internet, espera un momento y vuelve a importar.")
+        }
+    }
 }
 
 /// «12 parecen repetidos… ¿Agregarlos también?»: «Solo los nuevos» is the default.
@@ -2385,26 +2719,30 @@ struct WalletCard: Equatable {
     /// tu primer pago» under it said the opposite (2026-11-18).
     init?(_ health: CaptureHealth, pending: Bool = false) {
         // What iOS 26's automation can catch, said the same way as the welcome (`CaptureCopy`).
+        guard !pending else { return nil }
         switch health {
         case .never:
-            guard !pending else { return nil }
             title = String(localized: "Conectar Wallet")
             detail = nil
             offersOptOut = true
         case .waiting:
-            guard !pending else { return nil }
             title = String(localized: "Esperando tu primer pago")
             detail = CaptureCopy.waiting
             offersOptOut = false
         case .silent:
-            title = String(localized: "El atajo no ha anotado nada")
-            detail = CaptureCopy.silent
+            title = String(localized: "Aún no llegan pagos de Wallet")
+            detail = CaptureCopy.quiet
             offersOptOut = true
         // Payments came and were all deleted: the arrival is remembered (`WalletWatch`), and the
         // card said «Conectar Wallet» as if it never had been (2026-11-18).
-        case .first(let date), .recent(let date):
+        case .first(let date):
             let when = AppClock.relative(date)
-            title = String(localized: "Wallet conectado")
+            title = String(localized: "Pagos de Wallet")
+            detail = String(localized: "Primer pago \(when).")
+            offersOptOut = false
+        case .recent(let date):
+            let when = AppClock.relative(date)
+            title = String(localized: "Pagos de Wallet")
             detail = String(localized: "Último pago \(when).")
             offersOptOut = false
         case .quiet(let days):
@@ -2435,8 +2773,8 @@ private struct EmptyTicket: View {
     @State private var askingOptOut = false
 
     private var lead: String {
-        if wallet == nil { return String(localized: "Anota tu primer gasto y aparecerá aquí.") }
-        return CaptureCopy.emptyLead
+        if wallet?.detail != nil || wallet == nil { return String(localized: "Anota tu primer gasto y aparecerá aquí.") }
+        return CaptureCopy.connectOnce
     }
 
     private var zero: String {
@@ -2506,7 +2844,7 @@ private struct EmptyTicket: View {
             VStack(spacing: Theme.Space.none) {
                 if let wallet {
                     EmptyStepRow(title: wallet.title, detail: wallet.detail,
-                                 trailing: wallet.detail == nil ? String(localized: "5 min") : nil,
+                                 trailing: nil,
                                  identifier: "vacio-wallet", action: onSetup)
                 }
                 if wallet != nil, code != nil {
@@ -3012,7 +3350,7 @@ private struct DayDivider: View {
 
     /// «23 oct», after «Hoy» or «Ayer».
     private var shortDate: String {
-        day.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current))
+        day.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current)) // ds-allow: only today or yesterday
     }
 
     private var label: String {
@@ -3021,11 +3359,10 @@ private struct DayDivider: View {
         if calendar.isDate(day, inSameDayAs: now) { return String(localized: "Hoy · \(date)") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(day, inSameDayAs: yesterday) { return String(localized: "Ayer · \(date)") }
-        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated)
-            .locale(Locale.current)
         // Another year says which (a search over every month, 2026-11-18): two «vie 17 oct»
         // could be years apart.
-        guard calendar.isDate(day, equalTo: now, toGranularity: .year) else { return day.formatted(style.year()) }
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+            .locale(Locale.current).sayingYear(of: day, now: now, calendar: calendar)
         return day.formatted(style)
     }
 

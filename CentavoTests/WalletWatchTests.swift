@@ -1,21 +1,43 @@
+import CentavoCore
 import XCTest
 @testable import Centavo
 
 final class WalletWatchTests: XCTestCase {
-    func testDeletingTheWalletPaymentsDoesNotDisconnectIt() {
-        let arrived = Date(timeIntervalSinceReferenceDate: 783_000_000)
-        // Every payment from Wallet was deleted: the store has none, the memory still knows.
-        XCTAssertEqual(WalletWatch.lastCapture(stored: arrived.timeIntervalSinceReferenceDate, newestInStore: nil), arrived)
+    func testOnlyLocalSavesCountEvenAfterDeletingThem() throws {
+        let suite = "WalletWatchTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date(timeIntervalSinceReferenceDate: 783_000_000)
+        func last() -> Date? { CaptureArrival.date(defaults.double(forKey: WalletWatch.lastArrivalKey)) }
+        XCTAssertNil(last())
+        WalletWatch.noteArrival(now, defaults: defaults)
+        WalletWatch.noteArrival(now.addingTimeInterval(-3600), defaults: defaults)
+        XCTAssertEqual(last(), now)
+        XCTAssertEqual(CaptureArrival.health(lastCapture: last(), session: 0, first: 0, now: now), .recent(now))
+        XCTAssertFalse(DailyBackup.Settings.isOurs(WalletWatch.lastArrivalKey))
     }
 
-    func testTheLaterOfTheTwoWins() {
-        let older = Date(timeIntervalSinceReferenceDate: 783_000_000)
-        let newer = older.addingTimeInterval(3_600)
-        XCTAssertEqual(WalletWatch.lastCapture(stored: older.timeIntervalSinceReferenceDate, newestInStore: newer), newer)
-        XCTAssertEqual(WalletWatch.lastCapture(stored: newer.timeIntervalSinceReferenceDate, newestInStore: older), newer)
+    func testOnlyTheReviewedExportIsAvailable() throws {
+        XCTAssertNil(ShortcutFile.checked(nil))
+        let original = try XCTUnwrap(ShortcutFile.bundled)
+        var data = try Data(contentsOf: original)
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        data.removeLast()
+        try data.write(to: file)
+        XCTAssertNil(ShortcutFile.checked(file))
     }
 
-    func testNeverConnectedStaysNever() {
-        XCTAssertNil(WalletWatch.lastCapture(stored: 0, newestInStore: nil))
+    func testEmptyTransactionDoesNotHideTheFirstPayment() throws {
+        let suite = "EmptyTransaction-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        UnreadNotice.note("", always: true, defaults: defaults)
+        let empty = try XCTUnwrap(UnreadNotice.pending(defaults: defaults).first)
+        XCTAssertNil(empty.prefill(primary: "MXN").merchant)
+        UnreadNotice.note("Banco azul\nMXN 1.2.3", always: true, defaults: defaults)
+        UnreadNotice.remove(Set([empty.id]), defaults: defaults)
+        XCTAssertEqual(UnreadNotice.pending(defaults: defaults).map(\.display), ["Banco azul MXN 1.2.3"])
+        XCTAssertFalse(CaptureArrival.walletKnown(defaults: defaults))
     }
 }

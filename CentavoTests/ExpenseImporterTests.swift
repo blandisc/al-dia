@@ -100,7 +100,7 @@ final class ExpenseImporterTests: XCTestCase {
     }
 
     func testAnOldExportAfterCorrectingAMerchantDoesNotDuplicate() throws {
-        // El nombre se corrigió en la hoja del gasto: cambia `merchant` y Al día recuerda el cambio.
+        // El nombre se corrigió en la hoja del gasto: cambia `merchant` y Spendiem recuerda el cambio.
         let lumo = Expense(amount: 175, currencyMarker: "MXN", merchant: "Lumo Nara", card: "American Express México",
                            date: moment.addingTimeInterval(60))
         lumo.displayName = "Lumo Nara"
@@ -167,7 +167,7 @@ final class ExpenseImporterTests: XCTestCase {
                        "No se agregó ningún gasto. 1 ya estaba.")
         // Nothing came in and nothing was there: not said as a success, and what to look at (2026-11-18).
         XCTAssertEqual(ExpenseImporter.Summary(added: 0, alreadyThere: 0, unreadable: 100, leftOut: 0).text,
-                       "No se agregó ningún gasto. 100 renglones no se pudieron leer. Revisa que las fechas y los montos estén como en la exportación de Al día.")
+                       "No se agregó ningún gasto. 100 renglones no se pudieron leer. Revisa que las fechas y los montos estén como en la exportación de Spendiem.")
         XCTAssertEqual(ExpenseImporter.Summary().text,
                        "No se agregó ningún gasto. El archivo no trae renglones con gastos.")
     }

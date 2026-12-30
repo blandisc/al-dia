@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The signature in a navigation bar (2026-10-29): lowercase, bigger than a sheet's title, with
-/// a brass full stop. «al día.» on «Hoy».
+/// a brass full stop. «spendiem.» on «Hoy».
 ///
 /// The bar doesn't grow with the type, so the signature stops growing where the bar's own
 /// buttons do: with accessibility sizes it was cut to «al d…».
@@ -9,7 +9,7 @@ struct Signature: View {
     let words: String
     let spoken: String
 
-    /// `words` is the brand as drawn («al día»), the same in every language; what VoiceOver
+    /// `words` is the brand as drawn («spendiem»), the same in every language; what VoiceOver
     /// says, a literal, is looked up in the catalog.
     init(_ words: String, spoken: LocalizedStringResource) {
         self.init(words, spoken: String(localized: spoken))
@@ -36,7 +36,7 @@ struct Signature: View {
 
 #Preview {
     VStack(spacing: Theme.Space.xl) {
-        Signature("al día", spoken: "Al día")
+        Signature("spendiem", spoken: "Spendiem")
     }
     .ticketPreview()
 }

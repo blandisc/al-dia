@@ -38,9 +38,15 @@ enum UnreadNotice {
     /// so an empty «Importe» still leaves the shop pending. Only with `always`.
     static func note(_ text: String, always: Bool = false, merchant: String? = nil, card: String? = nil,
                      justSaved: [[String]] = [], now: Date = AppClock.now, defaults: UserDefaults = .standard) {
-        let read = always ? PendingPayment.unreadCharge(text, merchant: merchant, card: card, date: now)
-            : PendingPayment.unread(text, date: now)
-        guard let payment = read else { return }
+        let payment: PendingPayment
+        if always {
+            // Even a completely empty transaction tells us when the shortcut ran.
+            payment = PendingPayment.unreadCharge(text, merchant: merchant, card: card, date: now)
+                ?? PendingPayment(kind: .unread, text: "", date: now, isCharge: true)
+        } else {
+            guard let notice = PendingPayment.unread(text, date: now) else { return }
+            payment = notice
+        }
         let paired = pairings(defaults: defaults)
         guard PendingPayments.isSettled(payment, among: justSaved, paired: paired, at: now),
               let shops = justSaved.first(where: { PendingPayments.isSettled(payment, by: $0, at: now) }) else {
@@ -109,7 +115,12 @@ enum UnreadNotice {
         write(PendingPayments.removing(id, from: list), defaults: defaults)
     }
 
-    /// «Descartar todos».
+    static func remove(_ ids: Set<UUID>, defaults: UserDefaults = .standard) {
+        let list = PendingPayments.decode(defaults.string(forKey: listKey) ?? "")
+        write(PendingPayments.removing(ids, from: list), defaults: defaults)
+    }
+
+    /// Only for a clean demo or test. UI confirmations always specify their IDs.
     static func clear(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: listKey)
     }
@@ -141,7 +152,39 @@ enum UnreadNotice {
     /// How long the single notice of earlier versions stayed on screen.
     private static let legacyLife: TimeInterval = 2 * 24 * 3600
 
+    /// Before first unlock, defaults can look empty. Never replace a list we
+    /// cannot see. Give each arrival a separate local key, with the same data
+    /// protection as the list. iOS can still deny the write or skip the intent.
+    private static let deferredPrefix = "respaldo.avisoPorRecuperar."
+
+    static func deferUntilUnlock(_ payment: PendingPayment, defaults: UserDefaults) {
+        defaults.set(PendingPayments.encode([payment]), forKey: deferredPrefix + payment.id.uuidString)
+    }
+
+    /// Run on the main actor once the protected list is readable. Merge by ID so
+    /// that interruption between saving and removing a key is harmless.
+    @MainActor static func recoverAfterUnlock(now: Date = AppClock.now, defaults: UserDefaults = .standard) {
+        let deferred = defaults.dictionaryRepresentation().compactMap { key, value -> PendingPayment? in
+            guard key.hasPrefix(deferredPrefix), let text = value as? String,
+                  let payment = PendingPayments.decode(text).first,
+                  key == deferredPrefix + payment.id.uuidString else { return nil }
+            return payment
+        }
+        guard !deferred.isEmpty else { return }
+        let current = pending(now: now, defaults: defaults)
+        write(PendingPayments.current(current + deferred, now: now), defaults: defaults)
+        let kept = Set(pending(now: now, defaults: defaults).map(\.id))
+        for payment in deferred where kept.contains(payment.id) {
+            defaults.removeObject(forKey: deferredPrefix + payment.id.uuidString)
+        }
+    }
+
     private static func add(_ payment: PendingPayment, now: Date, defaults: UserDefaults) {
+        if defaults === UserDefaults.standard, defaults.object(forKey: listKey) == nil,
+           ThisPhone.Mark.keychain.read() == .unavailable {
+            deferUntilUnlock(payment, defaults: defaults)
+            return
+        }
         let list = PendingPayments.decode(defaults.string(forKey: listKey) ?? "")
         write(PendingPayments.adding(payment, to: list, now: now), defaults: defaults)
     }
@@ -167,14 +210,14 @@ enum UnreadNotice {
         defaults.removeObject(forKey: dateKey)
         CaptureArrival.forget(defaults: defaults)
         guard arguments.contains("-centavo-pendientes") else { return }
-        note("Google", now: now.addingTimeInterval(-2 * 3600), defaults: defaults)
+        note("Cafetería", now: now.addingTimeInterval(-2 * 3600), defaults: defaults)
         noteUnsaved(amount: "$319.00", merchant: "Zapatería", card: "Banco azul", now: now.addingTimeInterval(-600), defaults: defaults)
     }
     #endif
 }
 
 /// What only this iPhone knows about the automation: when it last delivered a payment here, and
-/// when the setup guide was opened. The guide says «Ya funciona» from these alone
+/// when the setup guide was opened. The guide says «Llegó tu pago» from these alone
 /// (`CaptureProof`), never from the expenses, which may have come in a restored backup or from
 /// another device through iCloud.
 ///
@@ -272,7 +315,8 @@ enum CaptureArrival {
 
     static func forget(defaults: UserDefaults = .standard) {
         let keys = [dateKey, textKey, sessionKey, firstKey, firstTextKey,
-                    amountKey, merchantKey, firstAmountKey, firstMerchantKey]
+                    amountKey, merchantKey, firstAmountKey, firstMerchantKey, GuideResume.shareKey]
+        GuideResume.clear(defaults: defaults)
         for key in keys { defaults.removeObject(forKey: key) }
     }
 

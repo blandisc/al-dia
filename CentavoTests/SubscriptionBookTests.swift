@@ -212,7 +212,7 @@ final class SubscriptionBookTests: XCTestCase {
         XCTAssertEqual(SubscriptionBook.stored, list, "Ni cambia ni entra como nueva")
         XCTAssertEqual(SubscriptionBook.dismissed(UserDefaults.standard.string(forKey: Subscription.dismissedKey) ?? ""),
                        ["voces|MXN"])
-        let question = BackupSettingsView.question("Respaldo.", plan: .copyToFolder, folder: "Al día", keepsSubscriptions: true)
+        let question = BackupSettingsView.question("Respaldo.", plan: .copyToFolder, folder: "Spendiem", keepsSubscriptions: true)
         XCTAssertTrue(question.contains(String(localized: "Este respaldo es anterior a los cobros que esperan tu pago; se quedan los que tienes.")))
     }
 
@@ -315,5 +315,17 @@ final class SubscriptionBookTests: XCTestCase {
     func testAMonthAheadBecomesThisMonthAndNeverGoesPast() {
         XCTAssertEqual(ViewedMonth.offset(2, from: at(11, 30), to: at(12, 1), calendar: calendar), 1)
         XCTAssertEqual(ViewedMonth.offset(1, from: at(10, 30), to: at(12, 1), calendar: calendar), 0)
+    }
+
+    // MARK: Las fechas que siguen
+
+    func testTheFollowingChargesAreTheTwoAfterTheOneShown() {
+        let calendar = Calendar.current
+        func day(_ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: 2027, month: month, day: day, hour: 12))! }
+        let monthly = SubscriptionWords.following(.monthly, anchor: day(1, 31), day: 31, after: day(1, 31))
+        XCTAssertTrue(monthly.contains("28") && monthly.contains("31"), "El 31 no se queda en 28: \(monthly)")
+        let yearly = SubscriptionWords.following(.months(12), anchor: day(5, 20), day: nil, after: day(5, 20))
+        XCTAssertTrue(yearly.contains("2028") && yearly.contains("2029"), "La misma fecha dos veces: \(yearly)")
+        XCTAssertTrue(yearly.contains("may\u{00A0}2028") || yearly.contains("May\u{00A0}20"), "Una fecha puede partirse en dos renglones: \(yearly)")
     }
 }

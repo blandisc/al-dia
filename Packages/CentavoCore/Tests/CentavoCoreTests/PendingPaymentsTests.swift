@@ -34,8 +34,8 @@ import Testing
     }
 
     @Test func aChargeWhoseAmountDidNotReadIsAlwaysKept() {
-        let kept = PendingPayment.unread("American Express México\nGoogle\nMXN 3I9.00", always: true, date: now)
-        #expect(kept?.text == "American Express México")
+        let kept = PendingPayment.unread("Banco azul\nTienda\nMXN 3I9.00", always: true, date: now)
+        #expect(kept?.display == "Banco azul Tienda MXN 3I9.00")
         #expect(kept?.isCharge == true)
         #expect(kept?.mayAgeOut == false)
         #expect(PendingPayment.unread("", always: true, date: now) == nil)
@@ -48,13 +48,13 @@ import Testing
     }
 
     @Test func aPaymentThatCouldNotBeSavedSaysHowMuchAndWhere() {
-        let both = PendingPayment.unsaved(amount: "$319", merchant: "Google", card: "Amex", date: now)
-        #expect(both?.text == "$319 en Google")
+        let both = PendingPayment.unsaved(amount: "$120", merchant: "Google", card: "Amex", date: now)
+        #expect(both?.text == "$120 en Google")
         #expect(both?.kind == .unsaved)
-        #expect(both?.amount == "$319")
+        #expect(both?.amount == "$120")
         #expect(both?.merchant == "Google")
         #expect(both?.card == "Amex")
-        #expect(PendingPayment.unsaved(amount: "MXN 319.00", merchant: "  ", card: nil, date: now)?.text == "MXN 319.00")
+        #expect(PendingPayment.unsaved(amount: "MXN 120.00", merchant: "  ", card: nil, date: now)?.text == "MXN 120.00")
         #expect(PendingPayment.unsaved(amount: "", merchant: "Google", card: nil, date: now)?.text == "Google")
         #expect(PendingPayment.unsaved(amount: " ", merchant: nil, card: "Amex", date: now) == nil)
     }
@@ -172,15 +172,15 @@ import Testing
     // MARK: What the sheet starts with
 
     @Test func aPaymentThatCouldNotBeSavedFillsTheWholeSheet() {
-        let payment = PendingPayment.unsaved(amount: "MXN 1,319.50", merchant: "Google", card: "Amex", date: now)!
+        let payment = PendingPayment.unsaved(amount: "MXN 1,120.50", merchant: "Google", card: "Amex", date: now)!
         let fill = payment.prefill(primary: "USD")
-        #expect(fill == ExpensePrefill(amountText: "1,319.50", currency: "MXN", merchant: "Google", card: "Amex", date: now))
+        #expect(fill == ExpensePrefill(amountText: "1,120.50", currency: "MXN", merchant: "Google", card: "Amex", date: now))
     }
 
     @Test func aBareDollarIsTheMainCurrencyAndARefundIsSaid() {
-        let payment = PendingPayment.unsaved(amount: "-$319", merchant: "Liverpool", card: nil, date: now)!
+        let payment = PendingPayment.unsaved(amount: "-$120", merchant: "Liverpool", card: nil, date: now)!
         let fill = payment.prefill(primary: "MXN")
-        #expect(fill.amountText == "319.00")
+        #expect(fill.amountText == "120.00")
         #expect(fill.isRefund)
         #expect(fill.currency == "MXN")
         #expect(fill.card == nil)
@@ -231,7 +231,7 @@ import Testing
     }
 
     @Test func itSurvivesBeingWrittenAndRead() {
-        let list = [unsaved("$319 en Google"), unread("Oxxo", hoursAgo: 3)]
+        let list = [unsaved("$120 en Google"), unread("Oxxo", hoursAgo: 3)]
         #expect(PendingPayments.decode(PendingPayments.encode(list)) == list)
         #expect(PendingPayments.encode([]) == "")
         #expect(PendingPayments.decode("").isEmpty)

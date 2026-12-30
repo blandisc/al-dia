@@ -88,14 +88,18 @@ enum BudgetSync {
                        UserCatalog.deletedCategoriesKey, AllowanceMode.key,
                        UserCatalog.merchantRenamesKey, UserCatalog.categoryColorsKey,
                        UserCatalog.sourceColorsKey, UserCatalog.cardRenamesKey,
-                       Subscription.key, Subscription.dismissedKey]
+                       Subscription.key, Subscription.dismissedKey, ReminderChoice.key, AnsweredCharges.key]
 
     /// At launch: take what iCloud has, or hand it what this phone already had.
     static func start() {
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: nil, queue: .main
-        ) { _ in keys.forEach(adoptCloud) }
+        ) { _ in
+            keys.forEach(adoptCloud)
+            // A charge turned on, or changed, on the other iPhone.
+            MainActor.assumeIsolated { ChargeNotices.refresh() }
+        }
         cloud.synchronize()
         for key in keys {
             if cloud.string(forKey: key) == nil {
@@ -128,8 +132,13 @@ enum BudgetSync {
             || keys.contains { $0 != CurrencyPreference.key && !(value($0) ?? "").isEmpty }
     }
 
+    /// What iCloud has for one of them; nothing in the demo.
+    static func value(_ key: String) -> String? { Store.syncsBudget ? cloud.string(forKey: key) : nil }
+
     /// Every change on this phone, including clearing it.
     static func push(_ value: String, for key: String = BudgetStore.key) {
+        // Kept some other way by a newer version (`adoptCloud`): not written over.
+        if key == AnsweredCharges.key || key == ReminderChoice.key, let there = cloud.string(forKey: key), !LenientList.isList(there) { return }
         cloud.set(value, forKey: key)
     }
 
@@ -159,6 +168,23 @@ enum BudgetSync {
             for text in [mine, remote] where !LenientList.isList(text) { local.set(text, forKey: SubscriptionBook.unreadableKey) }
             if let text = joined.local { local.set(text, forKey: key) }
             if let text = joined.cloud { push(text, for: key) }
+            return
+        }
+        if key == ReminderChoice.key {
+            let mine = local.string(forKey: key) ?? ""
+            guard LenientList.isList(mine), LenientList.isList(remote) else { return }
+            let both = ReminderChoice.join(mine, remote)
+            local.set(both, forKey: key)
+            if both != remote { push(both, for: key) }
+            return
+        }
+        if key == AnsweredCharges.key {
+            let mine = local.string(forKey: key) ?? ""
+            // From a version that keeps them some other way: neither is written over.
+            guard LenientList.isList(mine), LenientList.isList(remote) else { return }
+            let both = AnsweredCharges.join(mine, remote)
+            local.set(both, forKey: key)
+            if both != remote { push(both, for: key) }
             return
         }
         if key == FixedPlan.removedKey {

@@ -43,7 +43,7 @@ struct BudgetSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SaveForm {
                 Section {
                     // One row: as two, each brought its own air and the explanation below ended
                     // under «Guardar» on the iPhone Duo (2026-12-23).
@@ -51,9 +51,11 @@ struct BudgetSheet: View {
                         AmountInputField("Presupuesto", text: $text, prompt: "0", identifier: "presupuesto-monto",
                                          symbol: CurrencySymbol.of(currency))
                             .focused($focused)
+                            .saveFieldHeight(.amount)
                         effect
                     }
                     .listRowInsets(.vertical, Theme.Space.none)
+                    .id(SaveField.amount)
                 } header: {
                     Text("Cada mes · \(currency)").ticketCaption()
                 }
@@ -86,9 +88,6 @@ struct BudgetSheet: View {
             }
             .ticketForm()
             .listSectionSpacing(Theme.Space.m)
-            // Like the other sheets: moving the form puts the keyboard away, so «Quitar
-            // presupuesto» is never left under the save bar.
-            .scrollDismissesKeyboard(.immediately)
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle("Tu presupuesto")
             .toolbar {
@@ -96,13 +95,13 @@ struct BudgetSheet: View {
                     if changed { askingDiscard = true } else { dismiss() }
                 }
             }
-            .saveBar(summary, enabled: amount != nil, action: save)
+            .saveBar(summary, enabled: amount != nil, focused: focused ? .amount : nil, action: save)
         }
         // Taking the budget off empties the boleto and the day's amount: asked first (audit
         // 2026-11-02), like every other delete.
         .confirmsRemoval(isPresented: $confirmingRemoval, question: {
             TicketQuestion(title: String(localized: "¿Quitar el presupuesto?"),
-                           note: String(localized: "La pantalla principal deja de decir cuánto puedes gastar al día. Tus gastos no se tocan."),
+                           note: String(localized: "La pantalla principal deja de decir cuánto puedes gastar cada día. Tus gastos no se tocan."),
                            verb: String(localized: "Quitar"))
         }) {
             // Written down with its day: the months before keep the budget they had.
@@ -144,7 +143,7 @@ struct BudgetSheet: View {
                 .contentTransition(.numericText())
                 .fixedSize(horizontal: false, vertical: true)
                 .animation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion), value: text)
-                .accessibilityIdentifier("presupuesto-al-dia")
+                .accessibilityIdentifier("presupuesto-por-dia")
         } else {
             Text("Lo que quieres gastar en todo el mes.")
                 .font(.ticket(.callout))

@@ -36,17 +36,16 @@ struct NewChargeSheet: View {
     @State private var pastExpenses: [CategorizedExpense] = []
     @State private var knownCategories: [String] = []
     @State private var knownCards: [String] = []
-    @FocusState private var amountFocused: Bool
-    /// The decimal pad has no return key: «Siguiente» beside the amount comes here (2026-11-18).
-    @FocusState private var nameFocused: Bool
+    @FocusState private var focused: SaveField?
+    /// From «Novedades»: «Avisarme antes» in view, and no keyboard.
+    @Environment(\.opensAtNotice) private var opensAtNotice
 
     /// `initialName`: a suggestion tapped on «Cobros» («Renta»), already written.
     init(initialName: String = "") {
         self.initialName = initialName
         editing = nil
-        // What a home pays is rarely paid with a card in Wallet; the rest usually is.
-        let isHome = ["Hogar", "Servicios"].contains(FixedExpenseCatalog.category(for: initialName) ?? "")
-        _how = State(initialValue: isHome ? .alone : .payment)
+        _notice = State(initialValue: NoticeChoice())
+        _how = State(initialValue: Self.usualWay(of: initialName))
         _currency = State(initialValue: CurrencyPreference.current)
         _merchant = State(initialValue: initialName)
     }
@@ -56,6 +55,7 @@ struct NewChargeSheet: View {
     init(editing plan: FixedPlan) {
         initialName = plan.merchant
         editing = plan
+        _notice = State(initialValue: NoticeChoice(id: plan.id.uuidString, rule: plan.repeatRule, anchor: plan.firstDate))
         _how = State(initialValue: .alone)
         _currency = State(initialValue: plan.currency)
         _merchant = State(initialValue: plan.merchant)
@@ -67,17 +67,26 @@ struct NewChargeSheet: View {
         _pickedCategory = State(initialValue: plan.category != nil)
         _card = State(initialValue: plan.card ?? "")
     }
+    @State private var notice: NoticeChoice
     private let initialName: String
     private let editing: FixedPlan?
     private static let typingSettles = Duration.milliseconds(250)
+
+    /// What a home pays is rarely paid with a card in Wallet; the rest usually is.
+    private static func usualWay(of name: String) -> HowNoted {
+        ["Hogar", "Servicios"].contains(FixedExpenseCatalog.category(for: name) ?? "") ? .alone : .payment
+    }
 
     /// Something typed or picked: «Cancelar» or a swipe down ask before throwing it away.
     private var hasChanges: Bool {
         if let editing {
             return amountText != editing.amount || merchant != editing.merchant || card != (editing.card ?? "")
-                || category != (editing.category ?? "") || rule != editing.repeatRule || firstDay != editing.firstDate || how != .alone || currency != editing.currency
+                || category != (editing.category ?? "") || rule != editing.repeatRule || firstDay != editing.firstDate || how != .alone || currency != editing.currency || notice.isTouched
         }
-        return !amountText.isEmpty || merchant != initialName || !card.isEmpty || pickedCategory || estimated
+        let typed = !amountText.isEmpty || merchant != initialName || !card.isEmpty
+        let picked = pickedCategory || estimated || rule != .monthly || !Calendar.current.isDate(firstDay, inSameDayAs: AppClock.now)
+        // From «Novedades» the switch may be all that was touched: it closed without a word, and no notice came.
+        return typed || picked || how != Self.usualWay(of: initialName) || currency != CurrencyPreference.current || notice.isTouched
     }
 
     private var customCategories: [LabeledIcon] { UserCatalog.decode(storedCategories) }
@@ -103,13 +112,15 @@ struct NewChargeSheet: View {
     private var saveSummary: String {
         if amount == nil { return String(localized: "Falta el monto") }
         if name.isEmpty { return String(localized: "Falta qué es") }
-        return "\(name) · \(FixedWording.when(rule, from: firstDate, day: askedDay))"
+        // The amount first and with its cents, as in the bar of an expense.
+        let money = formatMoney(amount ?? 0, isoCode: currency, label: currency, main: CurrencyPreference.current)
+        return "\(money) · \(name) · \(FixedWording.when(rule, from: firstDate, day: askedDay))"
     }
 
     /// The amount is there and the name is what's missing: the bar takes the cursor to it.
     private var nextField: NextField? {
-        guard amountFocused, amount != nil, name.isEmpty else { return nil }
-        return NextField("Ir al nombre") { nameFocused = true }
+        guard focused == .amount, amount != nil, name.isEmpty else { return nil }
+        return NextField("Ir al nombre") { focused = .name }
     }
 
     /// The day asked for («31») while the date is the same: what `save` keeps, and what is said.
@@ -162,11 +173,13 @@ struct NewChargeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SaveForm {
                 Section {
                     AmountInputField("Monto", text: $amountText, prompt: "0.00", identifier: "fijo-monto",
                                      symbol: CurrencySymbol.of(currency))
-                        .focused($amountFocused)
+                        .focused($focused, equals: .amount)
+                        .saveFieldHeight(.amount)
+                        .id(SaveField.amount)
                     TicketMenuPicker("Moneda", selection: $currency, value: CurrencyPreference.flagged(currency)) {
                         CurrencyOptions(codes: offeredCurrencies)
                     }
@@ -182,14 +195,16 @@ struct NewChargeSheet: View {
                         .textInputAutocapitalization(.sentences)
                         // Names of services are not in the dictionary (2026-11-18).
                         .autocorrectionDisabled()
-                        .focused($nameFocused)
+                        .focused($focused, equals: .name)
+                        .saveFieldHeight(.name)
                         .submitLabel(.done)
                         .accessibilityIdentifier("fijo-nombre")
+                        .id(SaveField.name)
                 } header: {
                     Text("Qué es").ticketCaption()
                 } footer: {
                     if let takenName {
-                        WarningText("Ya tienes un cobro que se llama «\(takenName)»: se apartaría dos veces.")
+                        WarningText("Ya tienes un cobro que se llama «\(takenName)»: lo tendrías dos veces.")
                             .accessibilityIdentifier("cobro-ya-existe")
                     }
                 }
@@ -204,12 +219,17 @@ struct NewChargeSheet: View {
                 } header: {
                     Text("Cada cuándo").ticketCaption()
                 } footer: {
-                    if how == .alone { HintText(firstChargeNote) }
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        HintText(String(localized: "Siguen: \(SubscriptionWords.following(rule, anchor: firstDate, day: askedDay, after: firstDate))."))
+                        if how == .alone { HintText(firstChargeNote) }
+                    }
                 }
                 .listRowBackground(Theme.surface)
 
                 HowNotedSection(how: $how, takesEarlier: .constant(false), rule: rule,
                                 facts: .init(date: firstDate, day: askedDay))
+                NoticeSection(notice: $notice, rule: rule, anchor: firstDate, day: askedDay)
+                    .id(NoticeSection.row)
 
                 if how == .alone {
                     optionalSection
@@ -225,7 +245,7 @@ struct NewChargeSheet: View {
                 }
             }
             .ticketForm()
-            .scrollDismissesKeyboard(.immediately)
+            .modifier(ShowsNotice())
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle(barTitle)
             .toolbar {
@@ -233,11 +253,12 @@ struct NewChargeSheet: View {
                     if hasChanges { askingDiscard = true } else { dismiss() }
                 }
             }
-            .saveBar(saveSummary,
-                     enabled: amount != nil && !name.isEmpty && !savedOnce, next: nextField, action: save)
+            .saveBar(saveSummary, enabled: amount != nil && !name.isEmpty && !savedOnce,
+                     focused: focused, next: nextField, action: save)
             .onAppear(perform: load)
             .problemAlert(problem: $problem)
             .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion), value: how)
+            .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion), value: notice)
             .task(id: name) {
                 try? await Task.sleep(for: Self.typingSettles)
                 guard !Task.isCancelled else { return }
@@ -299,7 +320,7 @@ struct NewChargeSheet: View {
         pastExpenses = history.map(\.categorized)
         knownCategories = CategoryMemory.known(in: pastExpenses)
         knownCards = PaymentChoices.mostUsedCards(history.prefix(300).map(\.card))
-        amountFocused = editing == nil
+        focused = editing == nil && !opensAtNotice ? .amount : nil
     }
 
     private func save() {
@@ -307,7 +328,7 @@ struct NewChargeSheet: View {
         guard let amount, !savedOnce else { return }
         // Started meanwhile (its day came, or another device started it): it is no longer a
         // plan, and saving would make a second one (independent review, 2026-11-02).
-        if let editing, !FixedPlan.saved.contains(where: { $0.id == editing.id }) {
+        if let editing, ChargeWays.plan(editing.id, in: context) == nil {
             problem = SaveProblem(title: "No se guardó el cobro",
                                   detail: String(localized: "Ya empezó mientras lo cambiabas. Ciérralo y ábrelo otra vez en «Cobros» para cambiarlo."),
                                   retry: nil)
@@ -315,6 +336,13 @@ struct NewChargeSheet: View {
         }
         if how == .payment {
             saveWaiting(amount)
+            return
+        }
+        // Its expense, about to get here from the other iPhone, would bring back what is changed now.
+        if let editing, !FixedPlan.saved.contains(where: { $0.id == editing.id }) {
+            problem = SaveProblem(title: "No se guardó el cobro",
+                                  detail: String(localized: "Este cobro todavía viene de tu otro iPhone. Podrás cambiarlo en cuanto llegue."),
+                                  retry: nil)
             return
         }
         let categoryName = category.trimmingCharacters(in: .whitespaces)
@@ -354,11 +382,11 @@ struct NewChargeSheet: View {
             // It started: it is no longer a plan.
             if editing != nil { FixedPlan.save(others) }
             _ = try? RecurringExpenses.logDue(in: context)
-        } else if let editing {
-            FixedPlan.save(FixedPlan.saved.map { $0.id == editing.id ? plan : $0 })
         } else {
             FixedPlan.save(others + [plan])
         }
+        SubscriptionBook.describe(plan)
+        notice.settle(plan.id.uuidString, rule: rule, anchor: firstDate)
         dismiss()
     }
     /// One that waits for its payment. A plan that changed to it is no longer a plan.
@@ -371,8 +399,11 @@ struct NewChargeSheet: View {
                                        day: askedDay ?? Calendar.current.component(.day, from: first))
         var made = Subscription(name: name, icon: look.icon, color: look.color, terms: terms)
         made.counts = editing?.counts
+        // The same charge, noted another way.
+        if let editing { made.id = editing.id }
         SubscriptionBook.add(made)
         if let editing { FixedPlan.save(FixedPlan.saved.filter { $0.id != editing.id }) }
+        notice.settle(made.id.uuidString, rule: rule, anchor: firstDate)
         dismiss()
     }
 }

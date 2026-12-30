@@ -41,7 +41,7 @@ enum ExpenseImporter {
             if let missing = missingColumnsText { parts.append(missing) }
             if added == 0 && alreadyThere == 0 && leftOut == 0 {
                 if unreadable > 0 {
-                    parts.append(String(localized: "Revisa que las fechas y los montos estén como en la exportación de Al día."))
+                    parts.append(String(localized: "Revisa que las fechas y los montos estén como en la exportación de Spendiem."))
                 } else {
                     parts.append(String(localized: "El archivo no trae renglones con gastos."))
                 }

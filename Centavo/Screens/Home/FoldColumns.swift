@@ -53,8 +53,9 @@ extension View {
 
 extension View {
     /// The bar's title on the open iPhone Duo: the system centres it by the buttons at its side,
-    /// and its last letter fell on the fold (2026-12-23). A little to the left, it is whole.
+    /// and its last letter fell on the fold (2026-12-23). To the left it is whole, and ends with
+    /// the first column: «spendiem.» is two letters longer than the name before it (2026-12-26).
     func clearOfFold(_ fold: CGFloat?) -> some View {
-        padding(.trailing, fold == nil ? Theme.Space.none : Theme.Space.screen + Theme.Space.screen)
+        padding(.trailing, fold == nil ? Theme.Space.none : Theme.Size.foldRoom)
     }
 }

@@ -8,13 +8,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día"
+            "value" : "Spendiem"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al día"
+            "value" : "Spendiem"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "The app's short name. Here and not in Info.plist: Xcode writes the target's name over that one.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spendiem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spendiem"
           }
         }
       }

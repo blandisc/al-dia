@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The two drawings beside the app's own pieces: a payment with the iPhone (the welcome) and the
-// nightly backup («Cómo funciona»). Lines, brass and little else (`ArtKit`); each plays once and
+// nightly backup («Cómo usar Spendiem»). Lines, brass and little else (`ArtKit`); each plays once and
 // rests at its end. No real shop or bank in them (owner, 2026-12-22).
 
 private func artText(_ text: String, _ size: CGFloat, _ color: Color, strong: Bool = false) -> Text {
@@ -131,8 +131,12 @@ struct PayArt: View {
 /// The nightly backup (O14, owner, 2026-12-22): a copy comes out of the boleto, a line of light goes
 /// down it and what was written turns into dots nobody can read, and a padlock closes on it. The
 /// boleto stays beside it, whole.
-struct BackupArt: View {
-    let seconds: Double
+struct BackupArt: View, Animatable {
+    var seconds: Double
+    nonisolated var animatableData: Double {
+        get { seconds }
+        set { seconds = newValue }
+    }
 
     private static let design = CGSize(width: 342, height: 206)
     private static let paper = CGSize(width: 120, height: 152)

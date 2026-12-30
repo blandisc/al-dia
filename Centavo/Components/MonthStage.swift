@@ -1,8 +1,28 @@
 import SwiftUI
 
 // The app's own pieces, drawn from given values (2026-12-23): the caption, the big figure and the
-// month's boleto as «Hoy» shows them. The welcome and «Cómo funciona» teach with these instead of
+// month's boleto as «Hoy» shows them. The welcome and «Cómo usar Spendiem» teach with these instead of
 // with drawings of their own, so what is learned there is what is seen later.
+
+/// Both boletos use the proposed width directly. Adding 31 fractional
+/// cell widths can round the strip up by a whole pixel in ImageRenderer.
+struct MonthStrip: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let gap = Theme.Size.monthBarCellGap
+        let step = (bounds.width + gap) / CGFloat(subviews.count)
+        for (index, cell) in subviews.enumerated() {
+            let left = bounds.minX + CGFloat(index) * step
+            let right = index == subviews.count - 1 ? bounds.maxX : bounds.minX + CGFloat(index + 1) * step - gap
+            cell.place(at: CGPoint(x: left, y: bounds.maxY), anchor: .bottomLeading,
+                       proposal: ProposedViewSize(width: max(Theme.Space.none, right - left), height: bounds.height))
+        }
+    }
+}
 
 /// The month's boleto, one cell per day, at the height it has on «Hoy» (owner, 2026-12-23: taller
 /// bars filled the screen).
@@ -41,7 +61,7 @@ struct MonthTicket: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            HStack(alignment: .bottom, spacing: Theme.Size.monthBarCellGap) {
+            MonthStrip {
                 ForEach(days.indices, id: \.self) { index in
                     cell(days[index], number: index + 1)
                 }
@@ -177,6 +197,8 @@ struct MonthStage<Trailing: View, Figure: View, Phrase: View>: View {
     var landing: Int?
     var landings = 0
     var glints = 0
+    /// When the figure is a field, tighten the gap *after* any suggestions, never the field.
+    var ticketSpacing = Theme.Space.xxl
     /// At the other end of the caption: «Ejemplo», or the currency.
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let figure: Figure
@@ -204,7 +226,7 @@ struct MonthStage<Trailing: View, Figure: View, Phrase: View>: View {
                         landing: landing, landings: landings, glints: glints)
                 // Its bars light up one after another; when the whole boleto moves, they move as one.
                 .geometryGroup()
-                .padding(.top, Theme.Space.xxl)
+                .padding(.top, ticketSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .geometryGroup()
@@ -254,7 +276,7 @@ struct SampleDay: View {
 
     var body: some View {
         let total = payments.reduce(Decimal(0)) { $0 + $1.amount }
-        let date = AppClock.now.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current))
+        let date = AppClock.now.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current)) // ds-allow: always today
         HStack(spacing: Theme.Space.s) {
             DayWords(String(localized: "Hoy · \(date)")).lineLimit(1).layoutPriority(1)
             Rectangle().fill(Theme.dimmed).frame(height: Theme.Stroke.hairline)
@@ -282,8 +304,11 @@ struct SampleRow: View {
     /// The dashed line on top; the day's first row has the day's line there instead.
     var perforated = false
 
+    @Environment(\.guideExample) private var guide
+
     private var meta: [Text] {
-        let bank = Text(payment.bank).foregroundStyle(isUncounted ? Theme.muted : payment.bankColor)
+        let tint = guide ? Theme.guideBank : payment.bankColor
+        let bank = Text(payment.bank).foregroundStyle(isUncounted ? Theme.muted : tint)
         let words = isUncounted ? String(localized: "No cuenta") : payment.category.map { CategoryStyle.shown($0) }
         return [words.map { Text($0) }, bank].compactMap { $0 }
     }
@@ -406,29 +431,39 @@ private struct LandingFlight<Item, Card: View>: ViewModifier {
     }
 }
 
-/// Drawn as the iPhone draws a notice (O9, 2026-12-23): its own letter and greys, Wallet's icon,
-/// the shop, and the amount with the card. Not the ticket's: it is the phone's, not the app's.
 private struct WalletNoticeCard: View {
     let payment: SamplePayment
     let currency: String
-    @ScaledMetric(relativeTo: .body) private var icon = Theme.Size.noticeIcon
 
     var body: some View {
         let amount = payment.money(currency)
         let bank = payment.bank
+        PhoneNoticeCard(title: payment.merchant, words: String(localized: "\(amount) con \(bank)")) { WalletGlyph() }
+    }
+}
+
+/// Drawn as the iPhone draws a notice (O9, 2026-12-23): its own letter and greys, the icon of the app
+/// it comes from and what it says. Not the ticket's: it is the phone's, not the app's.
+struct PhoneNoticeCard<Icon: View>: View {
+    let title: String
+    let words: String
+    @ViewBuilder let glyph: Icon
+    @ScaledMetric(relativeTo: .body) private var icon = Theme.Size.noticeIcon
+
+    var body: some View {
         HStack(spacing: Theme.Space.sm) {
-            WalletGlyph()
+            glyph
                 .frame(width: icon, height: icon)
             VStack(alignment: .leading, spacing: Theme.Space.none) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                    Text(payment.merchant)
+                    Text(title)
                         .font(.subheadline.weight(.semibold)) // ds-allow: la letra de los avisos del iPhone
                     Spacer(minLength: Theme.Space.none)
                     Text("ahora")
                         .font(.footnote) // ds-allow: la letra de los avisos del iPhone
                         .foregroundStyle(Theme.Shortcuts.secondary)
                 }
-                Text("\(amount) con \(bank)")
+                Text(words)
                     .font(.subheadline) // ds-allow: la letra de los avisos del iPhone
                     .fixedSize(horizontal: false, vertical: true)
             }

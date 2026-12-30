@@ -1,11 +1,11 @@
 import Foundation
 
-/// A purchase read from the notification Apple Wallet shows for every payment, contactless or
-/// online. Seen on the owner's iPhone (iOS 27, 2026-10-17):
+/// A purchase read from a notification Apple Wallet delivered, contactless or
+/// online. Its shape on iOS 27 (2026-10-17), with made-up names and figures:
 ///
-///     American Express México      ← the card (title)
-///     Google                       ← the merchant
-///     MXN 319.00                   ← the amount, with its currency
+///     Banco azul                   ← the card (title)
+///     Tienda                       ← the merchant
+///     MXN 120.00                   ← the amount, with its currency
 ///
 /// Atajos may hand the notification over as one text or as title and body apart, so this reads
 /// lines, whichever way they come.
@@ -28,18 +28,32 @@ public struct WalletNotice: Equatable, Sendable {
     ///
     /// `knownCards` are names the person already pays with (their cards, earlier captures):
     /// a line that matches one is the card, never the merchant.
-    public static func parse(_ text: String, knownCards: [String] = []) -> WalletNotice? {
-        let lines = text
+    public static func parse(_ text: String, knownCards: [String] = [], subtitle: String? = nil) -> WalletNotice? {
+        var lines = text
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces.union(invisibles)) }
             .filter { !$0.isEmpty }
         let folded = TextFold.fold(lines.joined(separator: " "))
-        if isMoneyIn(folded) { return nil }
-        let isRefund = refunds.contains(where: folded.contains)
-        // The last line with money: a concept like "OXXO 123 MTY" can look like an amount too.
-        guard let index = lines.lastIndex(where: { line in
-            CaptureText.amount(in: line).map { $0.currencyMarker != nil } ?? false
-        }), let (figure, amount) = CaptureText.figure(in: lines[index]) else { return nil }
+        if isMoneyIn(folded) || isDeclined(folded) { return nil }
+        let isRefund = refund(in: folded)
+        let isCard = { (line: String) in looksLikeCard(line, knownCards: knownCards) }
+        let shop = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines.union(invisibles))
+        // The shortcut supplies the shop separately. Remove only its exact line,
+        // never a fragment of the charge or a second amount wired as Subtitle.
+        var pricedShop: String?
+        if let shop, let position = lines.firstIndex(of: shop), !isCard(shop),
+           let price = CaptureText.figure(in: shop), price.amount.currencyMarker != nil {
+            let name = shop.replacingOccurrences(of: price.text, with: "")
+            let labels = ["saldo", "balance", "pago", "cargo", "compra", "paid", "payment", "purchase"]
+            let normalized = words(TextFold.fold(name))
+            if name.contains(where: \.isLetter), !labels.contains(where: { normalized.contains(words($0)) }) {
+                pricedShop = lines.remove(at: position)
+            }
+        }
+        // A balance next to a charge is ambiguous, even on a separate line.
+        let prices = lines.indices.filter { CaptureText.amount(in: lines[$0])?.currencyMarker != nil }
+        guard prices.count == 1, let index = prices.first,
+              let (figure, amount) = CaptureText.figure(in: lines[index]) else { return nil }
 
         // Lines that say nothing about the purchase («Wallet», «Ahora», «10:32») go first.
         let clean: (String) -> String? = { line in
@@ -48,8 +62,7 @@ public struct WalletNotice: Equatable, Sendable {
         }
         let before = lines[..<index].compactMap(clean)
         let after = lines[(index + 1)...].compactMap(clean)
-        let isCard = { (line: String) in looksLikeCard(line, knownCards: knownCards) }
-        // The amount may share its line with the merchant ("Google MXN 319.00").
+        // The amount may share its line with the merchant ("Google MXN 120.00").
         // The same piece the amount was read from, so the app reads the same amount from it again.
         let leftover = lines[index]
             .replacingOccurrences(of: figure, with: "")
@@ -62,7 +75,13 @@ public struct WalletNotice: Equatable, Sendable {
 
         let merchant: String?
         var card: String?
-        if let own = clean(leftover), !own.isEmpty, !isCard(own) {
+        // The actual subtitle beats a verb left beside the price ("Paid $42").
+        // A miswired full notification or amount is never a shop name.
+        if let subtitle = shop, !subtitle.isEmpty, !subtitle.contains(where: \.isNewline),
+           !isCard(subtitle), pricedShop != nil || !mentionsMoney(subtitle), let explicit = clean(subtitle) {
+            merchant = explicit
+            card = named ?? before.last
+        } else if let own = clean(leftover), !own.isEmpty, !isCard(own) {
             merchant = own
             card = named ?? before.last
         } else if let concept = shops.after.first, named != nil || !before.isEmpty {
@@ -90,7 +109,7 @@ public struct WalletNotice: Equatable, Sendable {
     /// «en La Docena», «at Google», «Compra en Oxxo»: only the place.
     static func withoutJoiner(_ text: String) -> String {
         let folded = TextFold.fold(text)
-        for joiner in ["compra en ", "pago en ", "cargo en ", "en ", "at ", "@ "] where folded.hasPrefix(joiner) {
+        for joiner in ["compra en ", "pago en ", "cargo en ", "purchase at ", "payment at ", "paid at ", "en ", "at ", "@ "] where folded.hasPrefix(joiner) {
             let rest = String(text.dropFirst(joiner.count)).trimmingCharacters(in: .whitespaces)
             return rest.isEmpty ? text : rest
         }
@@ -103,7 +122,7 @@ public struct WalletNotice: Equatable, Sendable {
     static func rescue(_ text: String, merchant: String?, card: String?,
                               amountFragment: String) -> WalletNotice? {
         let folded = TextFold.fold(text)
-        if isMoneyIn(folded) { return nil }
+        if isMoneyIn(folded) || isDeclined(folded) { return nil }
         let figure = amountFragment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !figure.isEmpty, containsWhole(figure, in: text),
               let amount = CaptureText.amount(in: figure), amount.value != 0,
@@ -116,7 +135,7 @@ public struct WalletNotice: Equatable, Sendable {
         // The bank or card is not the shop: that mix-up is exactly what `parse` had to learn.
         guard let shop = inNotice(merchant),
               shop.caseInsensitiveCompare(card ?? "") != .orderedSame else { return nil }
-        let isRefund = refunds.contains(where: folded.contains)
+        let isRefund = refund(in: folded)
         let value = isRefund ? -amount.value.magnitude : amount.value
         return WalletNotice(amount: ParsedAmount(value: value, currencyMarker: amount.currencyMarker),
                             amountText: isRefund && amount.value >= 0 ? "-" + figure : figure,
@@ -139,8 +158,9 @@ public struct WalletNotice: Equatable, Sendable {
     private static func withoutRefundWord(_ line: String) -> String? {
         let folded = TextFold.fold(line)
         // The longest word that opens the line: «Refunded» is not «refund» plus «ed».
-        guard let word = refunds.filter({ folded.hasPrefix($0) }).max(by: { $0.count < $1.count }) else { return line }
+        guard let word = refunds.filter({ words(folded).hasPrefix(words($0)) }).max(by: { $0.count < $1.count }) else { return line }
         var rest = String(line.dropFirst(word.count)).trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+        if ["de", "en", "from", "at", "for", "of"].contains(rest.lowercased()) { return nil }
         for joiner in ["de ", "en ", "from ", "at ", "for "] where rest.lowercased().hasPrefix(joiner) {
             rest = String(rest.dropFirst(joiner.count))
         }
@@ -201,16 +221,76 @@ public struct WalletNotice: Equatable, Sendable {
     /// «Refunded» counted the money back as one more purchase, twice the error.
     static let refunds = ["reembolso", "reembolsado", "reembolsada", "devolucion", "devuelto", "devuelta",
                           "te devolvieron", "te devolvimos", "compra devuelta", "reverso", "reversion", "cargo cancelado",
-                          "compra cancelada", "refund", "refunded", "returned", "reversal"]
+                          "compra cancelada", "recibiste un reembolso", "you received a refund", "refund", "refunded", "returned", "reversal", "reversed"]
     /// Money that came in from someone: not spending at all.
     static let received = ["recibiste", "te enviaron", "te envio", "te mando", "deposito recibido",
                            "you received", "sent you", "received from"]
+
+    private static func refund(in folded: String) -> Bool {
+        let text = words(folded)
+        return refunds.contains { text.contains(words($0)) }
+    }
+
+    private static func isDeclined(_ folded: String) -> Bool {
+        let text = words(folded)
+        let failures = ["rechazado", "rechazada", "denegado", "denegada", "declinado", "declinada",
+                        "no autorizado", "no autorizada", "no se pudo realizar", "pago fallido",
+                        "declined", "denied", "not authorized", "payment failed", "transaction failed",
+                        "unsuccessful", "insufficient funds", "fondos insuficientes"]
+        return failures.contains { text.contains(" " + $0 + " ") }
+    }
+
+    /// Neither a charge nor a payment waiting to be entered by hand.
+    public static func isNonPayment(_ text: String) -> Bool {
+        let folded = TextFold.fold(text)
+        return isMoneyIn(folded) || isDeclined(folded)
+    }
+
+    /// When «Importe» receives a whole transaction, a positive figure can still
+    /// describe a refund. A bare figure already has the sign Wallet sent.
+    public static func transactionFigure(_ text: String) -> (text: String, amount: ParsedAmount)? {
+        guard !isNonPayment(text), let figure = CaptureText.figure(in: text) else { return nil }
+        guard figure.amount.value > 0, refund(in: TextFold.fold(text)) else { return figure }
+        return ("-" + figure.text, ParsedAmount(value: -figure.amount.value,
+                                                currencyMarker: figure.amount.currencyMarker))
+    }
+
+    /// The subtitle can be a substring of the title. Only a whole line already
+    /// present means the shortcut sent the merchant twice.
+    public static func joined(_ notice: String, subtitle: String?) -> String {
+        let shop = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !shop.isEmpty, !notice.components(separatedBy: .newlines).contains(where: {
+            fold($0) == fold(shop)
+        }) else { return notice }
+        return notice + "\n" + shop
+    }
+
+    /// Keep likely charges even if the bank omitted a symbol or sent unreadable
+    /// digits. Passes, offers and incoming transfers are not purchases to enter.
+    public static func needsReview(_ text: String, subtitle: String? = nil) -> Bool {
+        guard !isNonPayment(text) else { return false }
+        if mentionsMoney(text) { return true }
+        let folded = words(TextFold.fold(text))
+        if ["compra", "pago", "cargo", "purchase", "paid", "payment"].contains(where: {
+            folded.contains(" " + $0 + " ")
+        }) || refund(in: folded) { return true }
+        let lines = text.components(separatedBy: .newlines)
+        if lines.contains(where: { looksLikeCard($0) }) && (lines.count > 1 || text.contains(where: \.isNumber)) {
+            return true
+        }
+        // Both fields set to Subtitle, even a shop with digits. Without an
+        // explicit payment signal, don't keep arbitrary multi-line pass data.
+        if let subtitle, !fold(subtitle).isEmpty, fold(text.trimmingCharacters(in: .newlines)) == fold(subtitle) {
+            return true
+        }
+        return lines.contains { $0.range(of: #"^\s*[-+]?\d+(?:[.,]\d{2})?\s*$"#, options: .regularExpression) != nil }
+    }
 
     /// `received` as whole words: «Flete Envío» holds «te envio» as letters, not as words, and
     /// is a purchase (2026-11-02, second audit). `folded` is already folded.
     static func isMoneyIn(_ folded: String) -> Bool {
         let spaced = words(folded)
-        return received.contains { spaced.contains(words($0)) }
+        return received.contains { spaced.contains(words($0)) } && !refund(in: folded)
     }
 
     /// « a b c »: the words alone, one space apart and around, to match whole words.
@@ -223,9 +303,13 @@ public struct WalletNotice: Equatable, Sendable {
     /// in: if it couldn't be read it's kept to say so, never dropped in silence (2026-11-02).
     public static func mentionsMoney(_ text: String) -> Bool {
         let folded = TextFold.fold(text)
-        guard !isMoneyIn(folded), text.contains(where: \.isNumber) else { return false }
+        guard !isMoneyIn(folded), !isDeclined(folded), text.contains(where: \.isNumber) else { return false }
         if text.contains(where: { "$€£¥₱₩₹".contains($0) }) { return true }
         let tokens = text.components(separatedBy: CharacterSet.letters.inverted)
-        return tokens.contains { $0.count == 3 && $0.allSatisfy(\.isUppercase) && CaptureText.isCurrency($0) }
+        return tokens.contains { token in
+            guard token.count == 3 else { return false }
+            let code = token.uppercased()
+            return (token == code || !CaptureText.codesThatAreWords.contains(code)) && CaptureText.isCurrency(code)
+        }
     }
 }

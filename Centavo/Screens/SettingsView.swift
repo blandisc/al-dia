@@ -13,11 +13,11 @@ struct SettingsView: View {
     /// Closes this sheet and opens the guide, or the file picker for a CSV.
     let openGuide: () -> Void
     let importCSV: () -> Void
-    /// Opens on «Respaldo diario», already asking to restore: the welcome's «¿Ya usabas Al día?
+    /// Opens on «Respaldo diario», already asking to restore: the welcome's «¿Ya usabas Spendiem?
     /// Restaurar un respaldo» (2026-11-19). A binding, read when the sheet is up: a plain value
-    /// set with the sheet's own flag came in still `false` the first time it opened. Put back to
-    /// `false` once used, so it pushes once.
-    @Binding var opensRestore: Bool
+    /// set with the sheet's own flag came in still empty the first time it opened. Put back to
+    /// `nil` once used, so it pushes once.
+    @Binding var opensRestore: BackupSettingsView.Start?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -31,10 +31,16 @@ struct SettingsView: View {
     @State private var csv: ExpensesCSVFile?
     /// «Respaldo diario» pushed by itself (`opensRestore`).
     @State private var showingRestore = false
+    @State private var restoreStart: BackupSettingsView.Start?
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NewsSettingsRow()
+                }
+                .listRowBackground(Theme.surface)
+
                 Section {
                     TicketMenuPicker("Moneda principal", selection: Binding(get: { currency }, set: { setCurrency($0) }),
                                      value: CurrencyPreference.short(currency)) {
@@ -49,7 +55,7 @@ struct SettingsView: View {
 
                 Section {
                     Button(action: openGuide) {
-                        IconRow("Conectar Wallet", systemImage: "wallet.pass") {
+                        IconRow("Conectar Wallet", systemImage: "wallet.pass", endsInWords: true) {
                             if health.isRecent || ignoresWallet {
                                 Text(healthText)
                                     .font(.ticket(.detail))
@@ -59,6 +65,8 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    .evenRow()
+                    .accessibilityHint("Abre la guía del atajo")
                     .accessibilityIdentifier("ajustes-configurar-atajo")
                     Toggle(isOn: Binding(get: { !ignoresWallet }, set: { ignoresWallet = !$0 })) {
                         IconRow("Avisar si no llegan pagos", systemImage: "bell.badge") { EmptyView() }
@@ -77,11 +85,14 @@ struct SettingsView: View {
                     .disabled(location == .denied)
                     .accessibilityIdentifier("ajustes-ubicacion")
                     if location == .denied { locationWayOut }
+                    ReportButton(identifier: "ajustes-reportar") {
+                        IconRow("Algo no se anotó bien", systemImage: "envelope") { EmptyView() }
+                    }
                 } header: {
                     Text("Wallet").ticketCaption()
                 } footer: {
                     if location == .denied {
-                        HintText("La ubicación está apagada para Al día en Ajustes del iPhone.")
+                        HintText("La ubicación está apagada para Spendiem en Ajustes del iPhone.")
                     } else {
                         HintText("«Guardar dónde pagas» usa tu ubicación al anotar.")
                     }
@@ -98,13 +109,18 @@ struct SettingsView: View {
                         // backup's folder, and a link builds its destination each time this draws.
                         Deferred { BackupSettingsView() }
                     } label: {
-                        IconRow("Respaldo diario", systemImage: "lock.doc") {
+                        IconRow("Respaldo diario", systemImage: "lock.doc", endsInWords: true) {
                             Text(backupText)
                                 .font(.ticket(.detail))
                                 .foregroundStyle(Theme.muted)
                         }
                     }
                     .accessibilityIdentifier("ajustes-respaldo")
+                    Link(destination: PrivacyPage.url()) {
+                        IconRow("Privacidad", systemImage: "hand.raised") { EmptyView() }
+                    }
+                    .accessibilityHint("Se abre en Safari.")
+                    .accessibilityIdentifier("ajustes-privacidad")
                 } header: {
                     Text("Tus datos").ticketCaption()
                 } footer: {
@@ -118,6 +134,7 @@ struct SettingsView: View {
                 .listRowBackground(Theme.surface)
             }
             .ticketForm()
+            .staysUnderItsBar()
             .foregroundStyle(Theme.ink)
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle("Ajustes")
@@ -129,12 +146,13 @@ struct SettingsView: View {
                 }
             }
             .navigationDestination(isPresented: $showingRestore) {
-                Deferred { BackupSettingsView(startsRestoring: true) }
+                Deferred { BackupSettingsView(start: restoreStart) }
             }
             .task {
                 readCSV()
-                if opensRestore {
-                    opensRestore = false
+                if let opensRestore {
+                    restoreStart = opensRestore
+                    self.opensRestore = nil
                     showingRestore = true
                 }
             }
@@ -173,12 +191,12 @@ struct SettingsView: View {
     /// While the expenses are being read it says nothing, so an empty store is never guessed.
     @ViewBuilder private var exportRow: some View {
         if let csv, !csv.records.isEmpty {
-            ShareLink(item: csv, preview: SharePreview("Gastos de Al día")) {
+            ShareLink(item: csv, preview: SharePreview("Gastos de Spendiem")) {
                 IconRow("Exportar CSV", systemImage: "square.and.arrow.up") { EmptyView() }
             }
         } else {
             Button {} label: {
-                IconRow("Exportar CSV", systemImage: "square.and.arrow.up") {
+                IconRow("Exportar CSV", systemImage: "square.and.arrow.up", endsInWords: true) {
                     if csv != nil {
                         Text("Sin gastos todavía")
                             .font(.ticket(.detail))
@@ -212,41 +230,41 @@ struct SettingsView: View {
     private var healthText: String {
         if ignoresWallet { return String(localized: "Aviso apagado") }
         switch health {
-        case .never: return String(localized: "Sin conectar")
-        case .waiting: return String(localized: "Esperando el primer pago · Toca si no terminaste")
+        case .never: return String(localized: "Sin pagos de Wallet aquí")
+        case .waiting: return String(localized: "Esperando tu primer pago")
         case .silent(let days): return String(localized: "\(days) días sin el primer pago")
-        case .recent, .first: return String(localized: "Funciona")
+        case .recent(let date):
+            let when = AppClock.relative(date)
+            return String(localized: "Último pago \(when).")
+        case .first: return String(localized: "Llegó tu primer pago")
         case .quiet(let days): return String(localized: "\(days) días sin pagos")
         }
     }
 }
 
-/// Whether the person told Al día they don't use Wallet: then the main screen stops asking
+/// Whether the person told Spendiem they don't use Wallet: then the main screen stops asking
 /// to connect it and stops warning about quiet days.
 enum WalletWatch {
     static let key = "noUsaWallet"
     /// When Wallet last sent a payment (seconds since 2001), kept apart from the expenses:
     /// deleting the payments that came from Wallet must not make it look disconnected
-    /// (owner, 2026-11-01). The main screen takes the later of this and the newest capture.
-    static let lastArrivalKey = "walletUltimaLlegada"
+    /// (owner, 2026-11-01). Only a successful local save updates it.
+    /// Of this iPhone alone since 2026-12-26 (CI-1): it doesn't travel in the backup, nor is it taken
+    /// from payments another iPhone wrote down, so a new one says Wallet isn't connected on it.
+    static let lastArrivalKey = "respaldo.esteIPhone.walletUltima"
+    /// Where it was until then, and still is in older backups.
+    static let oldArrivalKey = "walletUltimaLlegada"
 
-    static func noteArrival(_ date: Date = AppClock.now) {
-        let defaults = UserDefaults.standard
+    static func noteArrival(_ date: Date = AppClock.now, defaults: UserDefaults = .standard) {
         let known = defaults.double(forKey: lastArrivalKey)
         if date.timeIntervalSinceReferenceDate > known {
             defaults.set(date.timeIntervalSinceReferenceDate, forKey: lastArrivalKey)
         }
     }
-
-    /// The later of the remembered arrival and the newest capture still in the store.
-    static func lastCapture(stored: Double, newestInStore: Date?) -> Date? {
-        let remembered = stored > 0 ? Date(timeIntervalSinceReferenceDate: stored) : nil
-        return [remembered, newestInStore].compactMap { $0 }.max()
-    }
 }
 
 #Preview {
     SettingsView(currency: "MXN", setCurrency: { _ in }, health: .never, openGuide: {}, importCSV: {},
-                 opensRestore: .constant(false))
+                 opensRestore: .constant(nil))
         .ticketPreview()
 }

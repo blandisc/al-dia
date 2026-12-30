@@ -64,6 +64,10 @@ struct ExpenseEditorView: View {
     @State private var dateChosen = false
     /// «Cuándo»'s calendar, for a day other than yesterday or today (owner, 2026-12-10).
     @State private var showsCalendar = false
+    /// Why this expense has no map, when the iPhone noted it (`PlaceNote`).
+    @State private var whyNoPlace: LocalizedStringResource?
+    /// The closed iPhone Duo keeps a column at the side for its camera, and the cards reach it.
+    @State private var hasSideColumn = false
     /// The date is only the one proposed for the month being browsed (its last second, from
     /// «+» in a past month), not picked: «Se repite» doesn't take its day and hour (2026-11-19).
     @State private var dateProposed = false
@@ -74,6 +78,8 @@ struct ExpenseEditorView: View {
     @State private var how = HowNoted.alone
     /// What the expense was to what repeats when the sheet opened.
     @State private var repeatState = RepeatSwitch.State.off
+    /// «Avisarme antes».
+    @State private var notice = NoticeChoice()
     @State private var loadedRule = RepeatRule.monthly
     /// «Juntar también los pagos anteriores», and the days of the ones there are.
     @State private var takesEarlier = false
@@ -232,7 +238,8 @@ struct ExpenseEditorView: View {
         // The currency as `load` read it: changed alone, «Cancelar» closed without asking (2026-11-18).
         let loadedCurrency = CurrencyResolver.isoCode(for: expense.currencyMarker, primary: CurrencyPreference.current)
             ?? CurrencyPreference.current
-        let repeatsChanged = repeatChoice.how != repeatState.how || (repeatsMonthly && rule != loadedRule)
+        let ruleChanged = repeatsMonthly && (rule != loadedRule || notice.isTouched)
+        let repeatsChanged = repeatChoice.how != repeatState.how || ruleChanged
         let whenChanged = currency != loadedCurrency || date != expense.date
         let contentChanged = amountChanged || kindChanged || namesChanged
         return contentChanged || whenChanged || repeatsChanged || removesPlace
@@ -348,13 +355,17 @@ struct ExpenseEditorView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { form in
-            Form {
+            SaveForm(onDragToDismiss: dismissKeyboardOnDrag) {
                 // Only these two close up, over the keyboard; what follows keeps its air.
                 whatSection
                     .listSectionMargins(.vertical, isShort ? Theme.Space.none : nil)
                     .listSectionSpacing(isShort ? Theme.Space.none : Theme.Space.m)
                 categorySection
                     .listSectionMargins(.top, isShort ? Theme.Space.none : nil)
+                    // The tiles' edges on the cards' edges: the air their round corners need (`sides`)
+                    // left them 4 pt inside (2026-12-24).
+                    .listSectionMargins(.leading, Theme.Space.l - Theme.Space.xxs)
+                    .listSectionMargins(.trailing, (hasSideColumn ? Theme.Space.none : Theme.Space.l) - Theme.Space.xxs)
                 othersSection
                 howSection
                 repeatSection
@@ -369,6 +380,15 @@ struct ExpenseEditorView: View {
                         Text("Dónde").ticketCaption()
                     } footer: {
                         HintText("Dónde estaba tu iPhone al anotarse. En compras en línea es donde estabas tú.")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+
+                if let expense, expense.latitude == nil, let missing = whyNoPlace {
+                    Section {
+                        HintText(missing).accessibilityIdentifier("sin-lugar")
+                    } header: {
+                        Text("Dónde").ticketCaption()
                     }
                     .listRowBackground(Theme.surface)
                 }
@@ -425,6 +445,7 @@ struct ExpenseEditorView: View {
                 }
             }
             .ticketForm()
+            .modifier(ShowsNotice())
             .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion), value: rowsShown)
             .contentMargins(.top, isShort ? Theme.Space.none : nil, for: .scrollContent)
             // The amount, the merchant and the categories in one view, over the keyboard (G1).
@@ -435,20 +456,8 @@ struct ExpenseEditorView: View {
             // Once it closes, the amount comes back: it stayed cut in half under the title (2026-12-23).
             .onChange(of: merchantFocused) { _, focused in
                 if focused { draggedAway = false }
-                reveal(focused ? Self.merchantRow : Self.amountRow, in: form)
+                reveal(focused ? .merchant : .amount, in: form)
             }
-            // The number pad has no key to close it and covers half the sheet: scrolling down to
-            // the categories or the card closes it.
-            .scrollDismissesKeyboard(.immediately)
-            // iOS 26 ignores the line above in a sheet's form: a drag does it there.
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { drag in
-                // Only up or down: sideways is the merchant's suggestions scrolling, and closing
-                // the keyboard took them away mid-swipe (2026-11-18).
-                guard abs(drag.translation.height) > abs(drag.translation.width) else { return }
-                draggedAway = true
-                if amountFocused { amountFocused = false }
-                if merchantFocused { merchantFocused = false }
-            })
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle(barTitle)
             .toolbar {
@@ -459,7 +468,9 @@ struct ExpenseEditorView: View {
                 // the room of its figures.
                 ToolbarItem(placement: .topBarTrailing) { currencyMenu }
             }
-            .saveBar(saveSummary, enabled: canSave && !savedOnce, next: nextField, action: save)
+            .saveBar(saveSummary, enabled: canSave && !savedOnce,
+                     focused: merchantFocused ? .merchant : (amountFocused ? .amount : nil),
+                     next: nextField, action: save)
             .problemAlert(problem: $saveProblem)
             .confirmsRemoval(isPresented: $confirmingStop, question: {
                 TicketQuestion(title: String(localized: "¿Dejar de repetir este gasto?"),
@@ -480,6 +491,7 @@ struct ExpenseEditorView: View {
                 } action: { isShort = $0 }
                 .ignoresSafeArea(.keyboard)
         }
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing > 0 } action: { hasSideColumn = $0 }
         .onAppear(perform: load)
         // After `load`, once the sheet is up: the rest of the history it suggests from.
         .task {
@@ -551,20 +563,22 @@ struct ExpenseEditorView: View {
                 AmountInputField("Monto", text: $amountText, prompt: "0.00", identifier: "monto",
                                  symbol: CurrencySymbol.of(currency), onPaste: takePasted, onUnreadablePaste: pastedNoAmount)
                     .focused($amountFocused)
+                    .saveFieldHeight(.amount)
                 effectLine
             }
             .plainRow()
-            .id(Self.amountRow)
+            .id(SaveField.amount)
             TicketTextField("Comercio", text: $merchant, prompt: String(localized: "Nombre del comercio"), identifier: "comercio")
                 .textInputAutocapitalization(.words)
                 // «Oxxo» and «Rappi» are not in the dictionary: corrected, they no longer match
                 // what Wallet sends (2026-11-18).
                 .autocorrectionDisabled()
                 .focused($merchantFocused)
+                .saveFieldHeight(.merchant)
                 .submitLabel(.done)
                 .frame(minHeight: Theme.Size.tapTarget)
                 .plainRow()
-                .id(Self.merchantRow)
+                .id(SaveField.merchant)
             if showsMerchants {
                 merchantSuggestions.plainRow()
             }
@@ -722,9 +736,18 @@ struct ExpenseEditorView: View {
                 // Its buttons already bring their own air: with the keyboard up, the names of the
                 // categories are what has to be read.
                 .padding(.vertical, isShort ? -Theme.Space.s : Theme.Space.none)
+                // The section goes `xxs` further out for its tiles; its words stay on the rows' words.
+                .padding(.horizontal, Theme.Space.xxs)
         } footer: {
+            categoryHint.padding(.horizontal, Theme.Space.xxs)
+        }
+    }
+
+    /// Where the category came from, when the person didn't choose it here.
+    private var categoryHint: some View {
+        Group {
             if let expense, expense.hasSuggestedCategory, category == expense.category {
-                HintText("Sugerida por Al día. Elige otra si no te queda; se recuerda.")
+                HintText("Sugerida por Spendiem. Elige otra si no te queda; se recuerda.")
             } else if let rememberedCategory {
                 // Shown as the person reads it, stored in Spanish (`BuiltInName`, 2026-11-18).
                 HintText("La última vez en \(Expense.shownMerchant(trimmedMerchant)) fue \(CategoryStyle.shown(rememberedCategory)).")
@@ -759,8 +782,12 @@ struct ExpenseEditorView: View {
     /// view (owner, 2026-12-09): it was behind «Más detalles».
     private var howSection: some View {
         Section {
-            whenRow
-            sourceRow
+            WhenRow(date: chosenDate, own: expense?.date, showsCalendar: $showsCalendar) {
+                amountFocused = false
+                merchantFocused = false
+            }
+            .evenRow()
+            sourceRow.evenRow()
             Toggle(isOn: uncounted.animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion))) {
                 SectionLabel("No cuenta")
             }
@@ -771,114 +798,6 @@ struct ExpenseEditorView: View {
         }
         .listRowBackground(Theme.surface)
     }
-
-    /// «Cuándo»: «Ayer» and «Hoy» in view, in the same card as «No cuenta» (owner, 2026-12-09, AY-B).
-    /// Another day still goes through «Fecha» in «Más detalles»; then neither is marked.
-    private var whenRow: some View {
-        let calendar = Calendar.current
-        let today = AppClock.now
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        let shown = shownDate
-        let day: Binding<QuickDay?> = Binding(get: {
-            calendar.isDate(shown, inSameDayAs: today) ? .today
-                : calendar.isDate(shown, inSameDayAs: yesterday) ? .yesterday : nil
-        }, set: { new in
-            switch new {
-            case .yesterday: chosenDate.wrappedValue = yesterday
-            case .today: chosenDate.wrappedValue = AppClock.now
-            case nil: break
-            }
-        })
-        return HStack(spacing: Theme.Space.m) {
-                SectionLabel("Cuándo")
-                Spacer(minLength: Theme.Space.s)
-                // Three keys in one strip, drawn like the category tiles (owner, 2026-12-10: the
-                // system's grey segmented control looked foreign): the chosen one in brass.
-                HStack(spacing: Theme.Space.none) {
-                    dayKey("Ayer", on: day.wrappedValue == .yesterday) { day.wrappedValue = .yesterday }
-                    dayKey("Hoy", on: day.wrappedValue == .today) { day.wrappedValue = .today }
-                    Button {
-                        // The keypad would leave the month no room (open Duo, 2026-12-10).
-                        amountFocused = false
-                        merchantFocused = false
-                        showsCalendar = true
-                    } label: {
-                        HStack(spacing: Theme.Space.xs) {
-                            Image(systemName: "calendar")
-                                .font(Theme.Symbol.regular)
-                            // Another day says which, so the empty «Ayer | Hoy» is not a mystery.
-                            if day.wrappedValue == nil {
-                                Text(shown.formatted(.dateTime.day().month(.abbreviated).locale(Locale.current)))
-                                    .font(.ticket(.detail))
-                            }
-                        }
-                        .foregroundStyle(day.wrappedValue == nil ? Theme.onBrass : Theme.brass)
-                        .padding(.horizontal, Theme.Space.m)
-                        .frame(minWidth: Theme.Size.tapTarget, minHeight: Theme.Size.tapTarget)
-                        .background(day.wrappedValue == nil ? Theme.brass : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                .accessibilityLabel("Elegir otra fecha")
-                .accessibilityIdentifier("fecha-calendario")
-                // A card by the icon on wide screens (open Duo, iPad); on an iPhone, a sheet from below:
-                // a popover there squeezed the month into one column (2026-12-10).
-                .popover(isPresented: $showsCalendar) {
-                    VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        SectionLabel("Fecha")
-                        DatePicker("Fecha", selection: Binding(get: { shownDate }, set: { new in
-                            chosenDate.wrappedValue = new
-                            showsCalendar = false
-                        }), in: ...AppClock.now, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .labelsHidden()
-                        .tint(Theme.brass)
-                        .accessibilityIdentifier("fecha")
-                    }
-                    .padding(Theme.Space.screen)
-                    // As big as the month, no more (owner, 2026-12-10: on the open Duo a
-                    // large card held a small calendar): half the screen on an iPhone, a card
-                    // fitted to it on wider screens.
-                    .frame(idealWidth: Theme.Size.calendarCard, maxWidth: Theme.Size.calendarCard,
-                           minHeight: Theme.Size.calendarCardHeight)
-                    .presentationCompactAdaptation(.sheet)
-                    // The month whole: half of a small screen cut its last weeks.
-                    .presentationDetents([.height(Theme.Size.calendarCardHeight), .large])
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(Theme.background)
-                }
-                }
-                .padding(Theme.Space.xxs)
-                .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.control + Theme.Space.xxs))
-                .fixedSize()
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("cuando")
-            }
-            .frame(minHeight: Theme.Size.tapTarget)
-    }
-
-    /// One key of «Cuándo»: its word in the ticket's letter, filled in brass when chosen.
-    /// It changes at once, with a light tap, like the category tiles.
-    private func dayKey(_ title: LocalizedStringResource, on: Bool, pick: @escaping () -> Void) -> some View {
-        Button(action: pick) {
-            Text(title)
-                .font(.ticket(.detail))
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(on ? Theme.onBrass : Theme.ink)
-                .padding(.horizontal, Theme.Space.m)
-                .frame(minWidth: Theme.Size.tapTarget, minHeight: Theme.Size.tapTarget)
-                .background(on ? Theme.brass : Color.clear,
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.tilePress)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: on) { _, new in new }
-    }
-
-    private enum QuickDay: Hashable { case yesterday, today }
 
     /// «Tipo» and «Se repite»: closed until asked for, or open when they are set.
     private var detailsSection: some View {
@@ -891,7 +810,8 @@ struct ExpenseEditorView: View {
                 HStack(spacing: Theme.Space.s) {
                     SectionLabel("Más detalles")
                     Spacer(minLength: Theme.Space.s)
-                    if !showsDetails {
+                    // The largest type broke the title in the middle of a word to fit it.
+                    if !showsDetails, !typeSize.isAccessibilitySize {
                         Text(detailsSummary)
                             .font(.ticket(.footnote))
                             .foregroundStyle(Theme.muted)
@@ -906,6 +826,7 @@ struct ExpenseEditorView: View {
             .buttonStyle(.plain)
             .accessibilityValue(detailsValue)
             .accessibilityHint(detailsHint)
+            .evenRow()
             .accessibilityIdentifier("mas-detalles")
 
             if showsDetails {
@@ -929,7 +850,8 @@ struct ExpenseEditorView: View {
     /// «Se repite», in view (RE1, 2026-12-24).
     @ViewBuilder private var repeatSection: some View {
         if !isPlainCopy {
-            RepeatSection(repeats: repeatsChoice, how: $how, rule: $rule, takesEarlier: $takesEarlier, facts: repeatFacts)
+            RepeatSection(repeats: repeatsChoice, how: $how, rule: $rule, takesEarlier: $takesEarlier, notice: $notice,
+                          facts: repeatFacts)
         }
     }
 
@@ -997,6 +919,16 @@ struct ExpenseEditorView: View {
         return .init(how: isRefund ? .alone : how, rule: rule, takesEarlier: takesEarlier && !earlierDays.isEmpty)
     }
 
+    private func openedNotice(_ expense: Expense) -> NoticeChoice {
+        NoticeChoice(id: RepeatSwitch.chargeID(of: expense, in: context), rule: rule, anchor: expense.date)
+    }
+
+    /// Kept once the charge has its id.
+    private func settleNotice(_ expense: Expense) {
+        guard repeatsMonthly, !isRefund else { return }
+        notice.settle(RepeatSwitch.chargeID(of: expense, in: context), rule: rule, anchor: expense.date)
+    }
+
     private var stopNote: String {
         if case .waiting = repeatState { return String(localized: "Lo ya anotado se queda; el siguiente ya no se espera.") }
         return String(localized: "Lo ya anotado se queda; el siguiente ya no llega.")
@@ -1033,7 +965,7 @@ struct ExpenseEditorView: View {
     /// «28 oct 14:32», the day in the iPhone's language and the time on the iPhone's own clock:
     /// a 24-hour one forced «14:32» on a 12-hour iPhone, as if it were wrong (2026-11-18).
     static func stamp(_ date: Date, locale: Locale = .current) -> String {
-        let day = date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+        let day = date.formatted(.dateTime.day().month(.abbreviated).locale(locale).sayingYear(of: date))
         let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
         return "\(day) \(time)"
     }
@@ -1043,7 +975,7 @@ struct ExpenseEditorView: View {
     /// What comes and goes in the form by itself or with a tap: what is under it eases (2026-12-23).
     private var rowsShown: [Bool] {
         [showsMerchants, removesPlace, expense?.maybeRepeated == true,
-         rememberedCategory == nil, suggestedCategory == nil]
+         rememberedCategory == nil, suggestedCategory == nil, notice.isOn(rule)]
     }
 
     /// Places already paid at, one tap away while the name is typed.
@@ -1263,6 +1195,8 @@ struct ExpenseEditorView: View {
                     .imageScale(.small)
                     .foregroundStyle(Theme.faint)
             }
+            // Its words first: half the row for «Con qué» broke «Banco morado» in two lines.
+            .layoutPriority(1)
         }
     }
 
@@ -1286,10 +1220,11 @@ struct ExpenseEditorView: View {
     private func stopRepeating() {
         if let original {
             // The original keeps counting as the fixed charge it was (`RecurringExpenses.stopRepeating`).
-            RecurringExpenses.stopRepeating(original)
-            guard persist(retry: stopRepeating) else { return }
+            let settle = RecurringExpenses.stop(original)
+            guard persist(after: original, settle: settle, retry: stopRepeating) else { return }
         } else if let followingPlan {
             FixedPlan.save(FixedPlan.saved.filter { $0.id != followingPlan.id })
+            SubscriptionBook.choose(.none, for: followingPlan)
         } else {
             return
         }
@@ -1352,10 +1287,13 @@ struct ExpenseEditorView: View {
             onDelete(expense)
             dismiss()
         } else {
-            let alone = RepeatSwitch.onlyPaid(by: expense, in: context)
-            let gone = PairedSave.Row(expense)
-            context.delete(expense)
-            guard persist(gone: gone, settle: { if let alone { SubscriptionBook.remove(alone.id) } },
+            let taken = RecurringExpenses.Deletion(expense, in: context)
+            let alone = RepeatSwitch.onlyPaid(by: taken.expense, in: context), gone = PairedSave.Row(taken.expense)
+            context.delete(taken.expense)
+            guard persist(gone: gone, settle: {
+                if let alone { SubscriptionBook.remove(alone.id) }
+                taken.settle()
+            },
                           retry: { deleteExpense(expense) }) else { return }
             dismiss()
         }
@@ -1416,18 +1354,23 @@ struct ExpenseEditorView: View {
         persist(retry: { markNotRepeated(expense) })
     }
 
-    /// The merchant's matches and remembered category, once per change of «Comercio».
-    private static let merchantRow = "comercio-renglon"
-    private static let amountRow = "monto-renglon"
     /// The keyboard's rise: the form is moved once it is up, or the system's own scroll undoes it.
     private static let keyboardRise = Duration.milliseconds(350)
     /// The sheet's way down, and a beat for VoiceOver to land on the list.
     private static let announceAfter = Duration.milliseconds(700)
 
-    private func reveal(_ row: String, in form: ScrollViewProxy) {
+    /// On iOS 26 a sheet's form can ignore immediate dismissal. A vertical drag
+    /// dismisses it too, except when scrolling to the save row (see SaveForm).
+    private func dismissKeyboardOnDrag() {
+        draggedAway = true
+        if amountFocused { amountFocused = false }
+        if merchantFocused { merchantFocused = false }
+    }
+
+    private func reveal(_ row: SaveField, in form: ScrollViewProxy) {
         Task { @MainActor in
             try? await Task.sleep(for: Self.keyboardRise)
-            guard merchantFocused == (row == Self.merchantRow), !draggedAway, !savedOnce else { return }
+            guard merchantFocused == (row == .merchant), !draggedAway, !savedOnce else { return }
             withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: reduceMotion)) {
                 form.scrollTo(row, anchor: .top)
             }
@@ -1527,6 +1470,7 @@ struct ExpenseEditorView: View {
             paidCharge = PaidCharge(due: due, day: terms?.day)
         }
         loadedRule = rule
+        if repeatState.how != nil { notice = openedNotice(expense) }
         card = expense.card ?? ""
         category = expense.category ?? ""
         pinnedCategories = [category]
@@ -1543,6 +1487,7 @@ struct ExpenseEditorView: View {
         refreshMerchant(expense.merchant)
         // Anything set in «Más detalles» is shown, not hidden behind it.
         showsDetails = isRefund || (expense.latitude != nil && expense.longitude != nil)
+        if PaymentPlace.isOn { whyNoPlace = PlaceNote.why(expense.date) }
     }
 
     /// What a draft held, back in the fields (`keepDraft`).
@@ -1576,6 +1521,7 @@ struct ExpenseEditorView: View {
         repeatsMonthly = draft.repeats
         rule = draft.repeatRule
         if let noted = draft.howNoted.flatMap(HowNoted.init(rawValue:)) { how = noted }
+        notice.chosen = draft.warnsBefore
         // «Se repite» on a proposed date starts on a day of its own, as its toggle does.
         if repeatsMonthly, dateProposed { date = Self.proposedFixedDate(in: date) }
         // Anything set in «Más detalles» is shown, as for an expense opened to correct; a date
@@ -1590,12 +1536,14 @@ struct ExpenseEditorView: View {
     /// is not kept either: the next «+» proposes for its own month (2026-11-19).
     private var currentDraft: ExpenseDraft {
         let picked: Date? = dateChosen && !dateProposed ? date : nil
-        return ExpenseDraft(amountText: amountText, currency: currency, merchant: merchant, card: card,
+        var draft = ExpenseDraft(amountText: amountText, currency: currency, merchant: merchant, card: card,
                             category: category, categoryAutofilled: categoryAutofilled, date: picked,
                             dateProposed: dateProposed, isRefund: isRefund, counts: counts,
                             reason: reason.rawValue, repeats: repeatsMonthly, rule: rule.stored,
                             showsDetails: showsDetails, categoryCleared: categoryCleared,
                             howNoted: repeatsMonthly ? how.rawValue : nil)
+        draft.warnsBefore = repeatsMonthly ? notice.chosen : nil
+        return draft
     }
 
     /// The app goes away, or the sheet closes without «Guardar» nor «Descartar»: what was typed
@@ -1766,8 +1714,19 @@ struct ExpenseEditorView: View {
         let asked = keepsDay ? expense.repeatDay : nil
         let day = rule.kind == .months ? (asked ?? Calendar.current.component(.day, from: date)) : nil
         expense.repeatsThrough = RecurringExpenses.repeatsThrough(
-            for: date, rule: rule, day: day, wasRepeating: expense.repeatsMonthly == true,
+            for: date, rule: rule, day: day, wasRepeating: expense.repeatsMonthly == true, isAnotherRule: expense.rule != rule,
             current: expense.repeatsThrough, now: now)
+        // The day changed by hand is not a trip (`RepeatRule.dates`): a second off tells them apart.
+        if expense.repeatsMonthly == true, !keepsDay, let last = expense.repeatsThrough, last > date {
+            // Never into the next month: the one of that month would count as logged.
+            let isDayEnd = !Calendar.current.isDate(last, inSameDayAs: last.addingTimeInterval(1))
+            expense.repeatsThrough = last.addingTimeInterval(isDayEnd ? -1 : 1)
+        }
+        if expense.repeatsMonthly != true, expense.fixedOf != nil {
+            // It was a charge of another that stopped: from now on it is a first one, of its own.
+            (expense.isRepeat, expense.fixedOf) = (nil, nil)
+            if ChargeName(expense.fixedID) != nil { expense.fixedID = nil }
+        }
         expense.repeatsMonthly = true
         expense.repeatRule = rule.stored
         // The day of the month matters only to what repeats by months.
@@ -1797,6 +1756,7 @@ struct ExpenseEditorView: View {
         // Saved as its ISO code, never "$": a bare "$" would follow the month's currency and
         // change meaning if that is switched later.
         if let expense {
+            let said = RecurringExpenses.words(expense)
             // The amount as it was, unless it was typed again (only the sign may change).
             let magnitude = amountText == loadedAmountText ? expense.amount.magnitude : parsed.value.magnitude
             expense.amount = isRefund ? -magnitude : magnitude
@@ -1819,8 +1779,9 @@ struct ExpenseEditorView: View {
                 expense.categorySource = categoryName.isEmpty ? Expense.clearedCategory : nil
             }
             expense.category = categoryName.isEmpty ? nil : categoryName
-            let dateUnchanged = expense.date == date
-            expense.date = date
+            let oldDate = expense.date
+            let dateUnchanged = oldDate == date
+            expense.date = dateUnchanged ? date : RecurringExpenses.freeDate(date, for: expense, in: context)
             let counted = !expense.isUncounted
             setCounts(expense)
             let settle = RepeatSwitch.apply(repeatChoice, to: expense, from: repeatState, dateUnchanged: dateUnchanged,
@@ -1832,7 +1793,19 @@ struct ExpenseEditorView: View {
             }
             // The others asked for, in the same save: all of it is kept, or none of it.
             for other in others { MerchantBackfill.apply(other.change, to: other.expense) }
-            guard persist(after: expense, settle: settle, retry: save) else { return }
+            // Moved to another day, the one it was is not to be written down again by another iPhone.
+            let settleAll: @MainActor () -> Void = {
+                settle()
+                RecurringExpenses.answer(original: expense, gone: false, was: said)
+                RecurringExpenses.answer(corrected: expense, was: said)
+                for other in others { RecurringExpenses.answer(changedAlong: other.expense) }
+                RecurringExpenses.answer(stopped: expense)
+                RecurringExpenses.answer(moved: expense, from: oldDate)
+            }
+            guard persist(after: expense, settle: settleAll, retry: save) else { return }
+            if said != RecurringExpenses.words(expense) || oldDate != expense.date { RecurringExpenses.keep(changed: expense, from: oldDate) }
+            // Its «Sin lugar» is found by its date: it moves with it.
+            PlaceNote.move(from: oldDate, to: expense.date)
             // Only once it is saved: what Wallet sends as the old name comes in with this one
             // from now on, under this category. The newest choice wins, even when this expense
             // is older than others from the same place (`MerchantRules.learn`).
@@ -1840,6 +1813,7 @@ struct ExpenseEditorView: View {
                 UserCatalog.learnRule(sent: sent, name: name, category: categoryName,
                                       choseCategory: choseCategory, categoryIsTheirs: categoryIsTheirs)
             }
+            settleNotice(expense)
             announceSaved(String(localized: "Cambios guardados"))
         } else {
             // Left alone, the date is the moment of «Guardar», not of opening the sheet.
@@ -1850,7 +1824,7 @@ struct ExpenseEditorView: View {
                 currencyMarker: currency,
                 merchant: name,
                 card: cardName.isEmpty ? nil : cardName,
-                date: date,
+                date: ChargeWays.moment(date),
                 category: categoryName.isEmpty ? nil : categoryName
             )
             // A place picked from the suggestions reads as it did before.
@@ -1875,6 +1849,7 @@ struct ExpenseEditorView: View {
             if typedMerchant, !categoryName.isEmpty, !categoryAutofilled {
                 UserCatalog.learnCategory(categoryName, for: name)
             }
+            settleNotice(new)
             onSave?(new.persistentModelID)
             finishDraft()
             announceSaved(String(localized: "Anotado: \(summary)"))
@@ -1885,7 +1860,7 @@ struct ExpenseEditorView: View {
                     await ExpenseRecorder.addPlace(to: new, by: .hand, in: context)
                 }
             } else if PaymentPlace.isOn {
-                PlaceNote(expense: date, reason: .notNow, way: .hand).keep()
+                PlaceNote(expense: new.date, reason: .notNow, way: .hand).keep()
             }
         }
         dismiss()

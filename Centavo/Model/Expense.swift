@@ -210,6 +210,8 @@ enum Store {
             #endif
             CloudImport.watch()
             let container = try ModelContainer(for: Expense.self)
+            // A restore left halfway first: the settings the other one reads are its to put back.
+            RestoreJournal.recover(in: ModelContext(container))
             PairedSave.recover(in: ModelContext(container))
             return container
         }

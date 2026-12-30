@@ -53,7 +53,7 @@ struct GuideFrame: Identifiable {
 }
 
 /// The screenshot of Atajos itself, as Atajos draws it (its own corner and line): the step's
-/// numbers and captions around it are Al día's, in `GuideFrameSequence`.
+/// numbers and captions around it are Spendiem's, in `GuideFrameSequence`.
 struct GuideFramePhoto: View {
     let frame: GuideFrame
 
@@ -62,8 +62,8 @@ struct GuideFramePhoto: View {
             Image(name)
                 .resizable()
                 .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.hairline, lineWidth: 1) }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+                .overlay { RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.hairline, lineWidth: Theme.Stroke.hairline) }
         }
     }
 }
@@ -139,7 +139,7 @@ extension GuideFrame {
     static let saveNotice: [GuideFrame] = [
         GuideFrame(caption: String(localized: "No hay botón de guardar: toca la flecha de arriba a la izquierda y ya queda guardado."),
                    screen: .shot("guia27-10-guardar")),
-        GuideFrame(caption: String(localized: "Así debe verse: en «Todos los atajos» queda «Registrar aviso de Wallet» (el color de la tarjeta puede ser otro). No tienes que activar nada más."),
+        GuideFrame(caption: String(localized: "Busca el atajo en «Todos los atajos». Revisa que la automatización esté activa y «Notificar al ejecutar» apagado."),
                    screen: .shot("guia27-11-listo"), isResult: true,
                    focus: CGRect(x: 0, y: 0.028, width: 1, height: 0.972)),
     ]

@@ -10,14 +10,15 @@ final class PaymentPlaceTests: XCTestCase {
     func testNeverAskedIsNotOn() {
         let access = PaymentPlace.Access(.notDetermined)
         XCTAssertFalse(PaymentPlace.works(isOn: true, access: access), "Se ve encendido sin permiso")
-        XCTAssertTrue(PaymentPlace.asksOnOpening(isOn: true, access: access), "No lo pide al abrir")
+        XCTAssertTrue(PaymentPlace.asksOnOpening(isOn: true, access: access, hasAsked: false), "No lo pide al abrir")
+        XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: true, access: access, hasAsked: true), "Pregunta una y otra vez")
     }
 
     func testDeniedSaysSoAndDoesNotAsk() {
         for status in [CLAuthorizationStatus.denied, .restricted] {
             let access = PaymentPlace.Access(status)
             XCTAssertFalse(PaymentPlace.works(isOn: true, access: access))
-            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: true, access: access))
+            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: true, access: access, hasAsked: false))
             XCTAssertNotNil(PaymentPlace.warning(isOn: true, access: access), "Falló en silencio")
         }
     }
@@ -26,7 +27,7 @@ final class PaymentPlaceTests: XCTestCase {
         for status in [CLAuthorizationStatus.authorizedWhenInUse, .authorizedAlways] {
             let access = PaymentPlace.Access(status)
             XCTAssertTrue(PaymentPlace.works(isOn: true, access: access))
-            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: true, access: access))
+            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: true, access: access, hasAsked: false))
             XCTAssertNil(PaymentPlace.warning(isOn: true, access: access))
         }
     }
@@ -34,7 +35,7 @@ final class PaymentPlaceTests: XCTestCase {
     func testOffAsksAndSaysNothing() {
         for access in [PaymentPlace.Access.allowed, .unasked, .denied] {
             XCTAssertFalse(PaymentPlace.works(isOn: false, access: access))
-            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: false, access: access))
+            XCTAssertFalse(PaymentPlace.asksOnOpening(isOn: false, access: access, hasAsked: false))
             XCTAssertNil(PaymentPlace.warning(isOn: false, access: access))
         }
     }
@@ -82,6 +83,24 @@ final class PaymentPlaceTests: XCTestCase {
         XCTAssertNil(kept.note?.reason)
         let off = try await written(.missing(.off))
         XCTAssertNil(off.note, "Apagado no hay nada que explicar")
+    }
+
+    /// The sheet says why only where something went wrong, and only of that expense (LU1).
+    func testTheSheetSaysWhyItHasNoPlace() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "lugares-prueba"))
+        defer { defaults.removePersistentDomain(forName: "lugares-prueba") }
+        let paid = Date(timeIntervalSince1970: 1_798_000_000.123456)
+        PlaceNote(expense: paid, reason: .denied, way: .wallet).keep(defaults: defaults)
+        PlaceNote(expense: paid.addingTimeInterval(60), way: .wallet).keep(defaults: defaults)
+        PlaceNote(expense: paid.addingTimeInterval(120), reason: .off, way: .hand).keep(defaults: defaults)
+        XCTAssertNotNil(PlaceNote.why(paid, defaults: defaults))
+        XCTAssertNil(PlaceNote.why(paid.addingTimeInterval(60), defaults: defaults), "Tiene lugar y dice que no")
+        XCTAssertNil(PlaceNote.why(paid.addingTimeInterval(120), defaults: defaults), "Apagado no se explica")
+        XCTAssertNil(PlaceNote.why(paid.addingTimeInterval(1), defaults: defaults), "Es de otro gasto")
+        let other = paid.addingTimeInterval(-3 * 86_400)
+        PlaceNote.move(from: paid, to: other, defaults: defaults)
+        XCTAssertNotNil(PlaceNote.why(other, defaults: defaults), "Al cambiar el día se perdió el porqué")
+        XCTAssertNil(PlaceNote.why(paid, defaults: defaults))
     }
 
     /// Nothing private in it: no place, shop or amount.

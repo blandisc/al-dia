@@ -14,7 +14,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
+    # Goes up with each version people get, with its news in `NewsBook` (2026-12-25): `NewsTests`
+    # fails without them.
+    MARKETING_VERSION: "0.2.0"
     # The build number and the commit shown in «Ajustes» come in as build settings
     # (`Tools/instalar.sh` passes the real ones). They used to be written into the built
     # Info.plist by a script after the build: its place among Xcode's steps was left to chance,
@@ -62,10 +64,11 @@ targets:
         # shared Keychain group) and the app keeps everything on the phone only.
         CODE_SIGN_ENTITLEMENTS: Centavo/Centavo.entitlements
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: "Al día"
+        INFOPLIST_KEY_CFBundleDisplayName: "Spendiem"
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Para confirmar que eres tú antes de mostrar o cambiar la contraseña del respaldo, restaurarlo o copiar tus datos."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Para guardar dónde pagaste cada gasto, como lo muestra Wallet. Solo si enciendes «Guardar dónde pagas»."
-        # Merged with the generated keys: only the launch screen lives there.
+        # Merged with the generated keys: only the launch screen lives there. Not `CFBundleName`: Xcode
+        # writes the target's, «Centavo», over it. «Spendiem» is in InfoPlist.xcstrings (2026-12-25).
         INFOPLIST_FILE: Centavo/Info.plist
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
@@ -92,7 +95,8 @@ targets:
     info:
       path: CentavoWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Al día
+        CFBundleDisplayName: Spendiem
+        CFBundleName: Spendiem
         # Spanish first; English from CentavoWidgets/Localizable.xcstrings (2026-11-18).
         CFBundleLocalizations: [es, en]
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -111,7 +115,9 @@ targets:
   CentavoUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [CentavoUITests]
+    sources:
+      - CentavoUITests
+      - Packages/CentavoCore/Tests/CentavoCoreTests/TapMinimum.swift
     dependencies:
       - target: Centavo
       # Linked only so the build's App Intents step finds it: without it every build warns

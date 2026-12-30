@@ -206,7 +206,7 @@ struct BackupAsideTests {
     @Test("El archivo reemplazado no es diario ni aparte: ninguna limpieza lo toca")
     func theReplacedFileIsNeverTrimmed() {
         let name = BackupRetention.replacedName(for: mx(2026, 3, 7, 21, 5), timeZone: mexico)
-        #expect(name == "al-dia-reemplazado-2026-03-07T210500.aldia")
+        #expect(name == "spendiem-reemplazado-2026-03-07T210500.spendiem")
         #expect(BackupRetention.day(of: name) == nil)
         #expect(BackupRetention.asideStamp(of: name) == nil)
         #expect(BackupRetention.isBackupFile(name))
