@@ -1,6 +1,6 @@
 # Análisis UX, UI y técnico de «Spendiem» (2026-10-29)
 
-Hecho a pedido del dueño: revisión a fondo de la app (pantallas, widgets y código), y un onboarding y una guía del atajo nuevos. Lo construido va en el mismo PR; lo demás queda como propuesta, en orden de prioridad. Cada propuesta dice si toca una decisión aprobada (DECISIONS.md): esas no se hacen sin el OK del dueño.
+Hecho a pedido del equipo de producto: revisión a fondo de la app (pantallas, widgets y código), y un onboarding y una guía del atajo nuevos. Lo construido va en el mismo PR; lo demás queda como propuesta, en orden de prioridad. Cada propuesta dice si toca una decisión aprobada (DECISIONS.md): esas no se hacen sin el OK del equipo de producto.
 
 ## 1. Lo que ya se hizo en este PR
 
@@ -121,4 +121,4 @@ Leyenda: esfuerzo **S** = horas · **M** = 1 o 2 días. **⚠︎** = toca una de
 3. Victorias rápidas 1–7 de UX.
 4. R2, R3 y R5 (pantalla principal más rápida). Medir con la prueba de 5,000 gastos antes y después.
 5. Peso: tipografías y código muerto.
-6. Apuestas grandes 8–10, con maquetas lado a lado para el dueño.
+6. Apuestas grandes 8–10, con maquetas lado a lado para el equipo de producto.

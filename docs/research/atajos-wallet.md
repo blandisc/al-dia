@@ -1,17 +1,17 @@
 # Investigación: la automatización de Wallet en Atajos
 
-Octubre 2026. Investigación de escritorio, sin prueba en un iPhone. El dueño pidió asumir que la captura funciona y avanzar con lo que dicen las fuentes.
+Octubre 2026. Investigación de escritorio, sin prueba en un iPhone. El equipo de producto pidió asumir que la captura funciona y avanzar con lo que dicen las fuentes.
 
 ## Lo que se confirma
 
 - **Existe y pasa los datos que necesitamos.** El disparador entrega a la acción siguiente el monto, el comercio y la tarjeta, como «Entrada del atajo». ([iDrop News](https://www.idropnews.com/ios-17/this-new-ios-17-shortcut-will-help-you-keep-track-of-your-spending/197589/), [TechTiff](https://techtiff.substack.com/p/apple-wallet-expense-tracker-shortcuts))
 - **Es el patrón de toda la categoría.** Varias apps de gastos (MoneyCoach, BalanceTrackr, WalletPal, Skwad, Moneko) viven de este mismo disparador. ([WalletPal](https://walletpalapp.github.io/apple-pay-expense-tracker-shortcuts.html), [BalanceTrackr](https://balancetrackr.com/SiriShortcutsSetup/en.html))
 - **«Ejecutar inmediatamente»** evita que iOS pregunte en cada pago.
-- **El monto llega como texto con símbolo**, p. ej. `$6.22`, con el formato de la región del teléfono. ([tgul.dev](https://tgul.dev/articles/ios-shortcuts-ynab/), [MoneyCoach](https://moneycoach.ai/blog/troubleshooting-common-issues-with-shortcut-automations-for-apple-pay-transaction-import)) Por eso la acción recibe el monto como texto y lo interpreta Centavo.
+- **El monto llega como texto con símbolo**, p. ej. `$6.22`, con el formato de la región del teléfono. ([tgul.dev](https://tgul.dev/articles/ios-shortcuts-ynab/), [MoneyCoach](https://moneycoach.ai/blog/troubleshooting-common-issues-with-shortcut-automations-for-apple-pay-transaction-import)) Por eso la acción recibe el monto como texto y lo interpreta Spendiem.
 
 ## Límites conocidos
 
-| Qué pasa | Qué hace Centavo |
+| Qué pasa | Qué hace Spendiem |
 |---|---|
 | **Solo pagos acercando el teléfono o el reloj.** Las compras en línea o dentro de apps no disparan nada. ([Graham Haley](https://grahamhaley.co.uk/2024/11/19/apple-pay-automation/), [CashJot](https://www.cashjot.com/blog/apple-pay-expense-tracking)) | Ya está cubierto: lo demás se registra a mano. La guía lo dice. |
 | **A veces llega vacío:** comercio en blanco y monto 0. Sin respuesta de Apple. ([foro de Apple](https://developer.apple.com/forums/thread/797233)) | No guarda un gasto de $0; la acción falla con un mensaje que pide agregarlo a mano. |

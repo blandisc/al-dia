@@ -1,6 +1,6 @@
 # Auditoría de sumas y «Hoy puedes gastar» — 2026-10-22
 
-Commit auditado: `97421b3` (main). Tres revisiones independientes (carga de datos, aritmética, de punta a punta). Solo lectura; las 210 pruebas de CentavoCore pasan. Pendiente de revisión por Claude.
+Commit auditado: `97421b3` (main). Tres revisiones independientes (carga de datos, aritmética, de punta a punta). Solo lectura; las 210 pruebas de CentavoCore pasan.
 
 ## Resumen
 Las sumas son correctas (todo es `Decimal`) para lo que incluyen, y la app carga todos los gastos sin límite. Lo que falla es qué entra al total y algunos cálculos derivados.

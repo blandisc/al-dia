@@ -9,7 +9,7 @@ It writes `guia27-XX-nombre.imageset` (es) or `guia27-XX-nombre-en.imageset` (en
 (default: Centavo/Resources/Assets.xcassets), each with its Contents.json, for the same asset
 names as the Spanish set:
 
-    python3 Tools/guia-aros.py ~/Downloads/guia-atajos-en en
+    python3 Tools/guia-aros.py guia-atajos-en en
     python3 Tools/guia-aros.py build/capturas en --salida build/guia   # what the CI does
 
 Each picture is the screenshot's whole width scaled to 900 px, cut to a band as tall as the

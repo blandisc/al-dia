@@ -1,0 +1,3 @@
+# Keep local signing data out of source archives.
+Centavo/Resources/*.shortcut export-ignore
+Packages/CentavoCore/Tests/CentavoCoreTests/WidgetSnapshotTests.swift export-ignore

@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Installs Al día on the owner's iPhone as the app a person gets: the Release build (optimized,
-# symbols stripped), with the app's full entitlements (paid account since 2026-11-18).
-# Never install without the App Group: SwiftData keeps the expenses in the group's container,
-# so an install without it opens an empty store and the expenses seem gone (2026-12-10).
-# The Debug build that the Mac compiles all day is five times heavier and not optimized.
-#
-# Usage: Tools/instalar.sh            (the iPhone connected and unlocked)
-#        CENTAVO_IPHONE=<udid> CENTAVO_TEAM=<team> Tools/instalar.sh
-# The free account's signature lasts 7 days: run it again to renew it.
+# Instala Spendiem en un iPhone conectado y desbloqueado.
+# Exporta CENTAVO_IPHONE y CENTAVO_TEAM antes de ejecutar Tools/instalar.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-iphone="${CENTAVO_IPHONE:-00000000-0000000000000000}"
-team="${CENTAVO_TEAM:-B7KRCF776Z}"
+iphone="${CENTAVO_IPHONE:-}"
+team="${CENTAVO_TEAM:-}"
+missing=0
+if [[ -z "${iphone//[[:space:]]/}" ]]; then
+  echo "Define CENTAVO_IPHONE con el UDID de tu iPhone." >&2
+  missing=1
+fi
+if [[ -z "${team//[[:space:]]/}" ]]; then
+  echo "Define CENTAVO_TEAM con el identificador de tu equipo de Apple Developer." >&2
+  missing=1
+fi
+if (( missing )); then exit 1; fi
 data="${CENTAVO_DEVICE_DERIVED_DATA:-/tmp/dd-centavo-device}"
 
 # What «Ajustes» shows, to tell whether the iPhone has the latest: how many commits, and which

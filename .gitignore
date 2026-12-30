@@ -6,3 +6,12 @@ DerivedData/
 .swiftpm/
 .claude/
 build/
+__pycache__/
+*.pyc
+/CLAUDE.md
+/Tools/sistema-base/
+/sistema-base.json
+/Tools/atajo/*.plist
+/ENCARGO.md
+/fin*.log
+/fin*.txt

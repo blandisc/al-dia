@@ -1,22 +1,21 @@
-# El atajo que trae la app
+# Spendiem y Wallet en iOS 27
 
-`Centavo/Resources/Registrar aviso de Wallet.shortcut` es la automatización completa, ya armada:
-- el disparador: «Al recibir una notificación de Wallet»;
-- la acción «Registrar aviso de Wallet», con «Notificación» y «Subtítulo» conectados.
+Agrega el atajo y activa la automatización incluida. Si ya tenías la de Transacción para esta app, quítala. Con ambas, una compra puede anotarse dos veces.
 
-Spendiem lo abre en Atajos con «Agregar a Atajos» (`ShortcutInstaller`). En iOS 27 la automatización llega apagada y la persona la enciende al agregarla.
+El archivo público de código fuente excluye el atajo firmado. Si falta «Agregar a Atajos», usa «Prefiero hacerlo paso a paso». La acción anterior todavía muestra Al día.
 
-## De dónde sale
+## Exportar y probar en un iPhone
 
-Se exportó del iPhone del dueño (iOS 27, 2026-10-29) desde Atajos › Compartir › Opciones › Archivo › Cualquiera. Así ya viene firmado por Apple para cualquiera.
+1. Instala la app firmada por tu equipo en un iPhone con iOS 27. Comprueba que la acción aparezca como Spendiem antes de exportar.
+2. En Atajos, usa «Al recibir una notificación de Wallet». Conecta «Notificación» y «Subtítulo» a «Registrar aviso de Wallet».
+3. Elige Compartir › Opciones › Archivo › Cualquiera. Guarda el archivo firmado como `Centavo/Resources/Registrar aviso de Wallet.shortcut`. Repite la exportación si cambia tu equipo.
+4. Inspecciona una copia local con los comandos siguientes. Verifica el disparador, la acción, tu equipo y la ausencia de datos personales. Conserva la firma original. En macOS 26, volver a firmar elimina el disparador.
+5. Prueba la importación desde «Agregar a Atajos». Reemplaza el atajo anterior, activa la automatización y comprueba que un pago se registre una sola vez.
 
-`registrar-aviso-de-wallet.plist` es lo que trae adentro, legible, para revisarlo en un diff. Se saca con:
+```bash
+salida="$(mktemp -d)"
+python3 Tools/atajo/abrir.py "Centavo/Resources/Registrar aviso de Wallet.shortcut" "$salida"
+plutil -p "$salida/x/Shortcut.wflow"
+```
 
-    python3 Tools/atajo/abrir.py "Centavo/Resources/Registrar aviso de Wallet.shortcut" /tmp/atajo
-    plutil -convert xml1 -o - /tmp/atajo/x/Shortcut.wflow
-
-## Para cambiarlo
-
-Hay que exportarlo otra vez desde un iPhone con iOS 27. No sirve armarlo en la Mac y firmarlo con `shortcuts sign`: macOS 26 borra `WFWorkflowTriggers` al firmar, y el atajo llega sin disparador (visto el 2026-10-29). Con una Mac en macOS 27 habría que volver a probarlo.
-
-`TeamIdentifier` de la acción es el equipo con el que se firma la app (B7KRCF776Z). Si la app cambia de equipo, hay que exportarlo de nuevo.
+Para distribuir la automatización basta el archivo firmado. Mantén la copia desglosada fuera del repositorio.

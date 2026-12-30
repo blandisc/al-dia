@@ -60,10 +60,8 @@ jobs:
       - name: Lint del sistema de diseño
         run: Tools/lint-design.sh
 
-      # Common rules of all the apps (sistema base, D1-B · DB-A): buttons that say what they do, the spacing
-      # scale, type of 12 or more and touch of 44. Fails only on new breaks (ratchet in sistema-base.json).
-      - name: Sistema base
-        run: python3 Tools/sistema-base/revisar.py
+      - name: Pruebas de los guiones de firma
+        run: Tools/test-firma.sh
 
       # The pinned release binary instead of `brew install`: seconds instead of minutes.
       - name: Instalar xcodegen
@@ -187,6 +185,9 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version
 
+      - name: Pruebas de los guiones de firma
+        run: Tools/test-firma.sh
+
       # The pinned release binary instead of `brew install`: seconds instead of minutes.
       - name: Instalar xcodegen
         run: |
@@ -247,6 +248,9 @@ jobs:
           xcode="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           sudo xcode-select -s "$xcode"
           xcodebuild -version
+
+      - name: Pruebas de los guiones de firma
+        run: Tools/test-firma.sh
 
       # The pinned release binary instead of `brew install`: seconds instead of minutes.
       - name: Instalar xcodegen

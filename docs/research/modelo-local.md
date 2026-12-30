@@ -40,7 +40,7 @@ Hoy, un comercio que no está en el catálogo y que nunca categorizaste («TAQ E
 | **Caso de uso `.contentTagging`**: un adaptador que produce etiquetas libres de 1–3 palabras. ([docs](https://developer.apple.com/documentation/foundationmodels/categorizing-and-organizing-data-with-content-tags)) | **No es el adecuado** para categorías: inventa etiquetas en vez de elegir entre las tuyas. Se usa `.general` con `anyOf`. |
 | **Límite en segundo plano.** Según ingenieros de Apple, con batería y la app en segundo plano hay un presupuesto; si se pasa, sale el error `rateLimited`. En primer plano no hay límite salvo carga alta. También recomiendan no hacer *streaming* en segundo plano. ([foro 789788](https://developer.apple.com/forums/thread/789788), [foro 793787](https://developer.apple.com/forums/thread/793787)) | Los intents de Wallet corren en segundo plano: **la captura nunca espera al modelo** (§3.3). |
 | **iOS 27 agrega:** imágenes en el prompt (`Attachment(UIImage)`), `OCRTool`/`BarcodeReaderTool`, `SpotlightSearchTool` (búsqueda local tipo RAG sobre el índice de Spotlight), errores nuevos `LanguageModelError` (en 26 era `GenerationError`), *dynamic profiles* y un framework de **Evaluaciones**. ([WWDC26 241](https://developer.apple.com/videos/play/wwdc2026/241/), [sesión 246](https://developer.apple.com/videos/play/wwdc2026/246/)) | La foto del ticket y las preguntas sobre tus gastos son viables en iOS 27 sin red. |
-| **`PrivateCloudComputeLanguageModel`** (iOS 27): un modelo más grande en la nube privada de Apple, con 32K de contexto. Gratis para apps con menos de 2 millones de descargas. Requiere el entitlement `com.apple.developer.private-cloud-compute`. ([PCC](https://developer.apple.com/documentation/foundationmodels/adding-server-side-intelligence-with-private-cloud-compute)) | **Choca con la regla «la app no hace llamadas de red por su cuenta»** (decisión 2026-10-15). Propuesta: no usarlo. Si algún día se quiere, lo decide el dueño (§7). |
+| **`PrivateCloudComputeLanguageModel`** (iOS 27): un modelo más grande en la nube privada de Apple, con 32K de contexto. Gratis para apps con menos de 2 millones de descargas. Requiere el entitlement `com.apple.developer.private-cloud-compute`. ([PCC](https://developer.apple.com/documentation/foundationmodels/adding-server-side-intelligence-with-private-cloud-compute)) | **Choca con la regla «la app no hace llamadas de red por su cuenta»** (decisión 2026-10-15). Propuesta: no usarlo. Si algún día se quiere, lo decide el equipo de producto (§7). |
 
 Lo que **no** pude confirmar desde aquí y se mide en la fase 0:
 - La latencia real por clasificación en un iPhone (estimo menos de 1 s con la sesión precalentada, sin verificar).
@@ -79,10 +79,10 @@ Una sola llamada por **comercio distinto**. El resultado se guarda en un caché 
 
 `CategoryMemory` toma como verdad la última categoría guardada en el gasto. Si el modelo escribe `expense.category = "Comida"` directamente, la próxima vez la memoria lo trata como decisión tuya, y un error del modelo se vuelve permanente sin que nadie lo haya aprobado. Hay dos salidas:
 
-- **A. Campo nuevo `categorySource: String?`** (`"yo" | "catalogo" | "modelo"`), opcional. Es una migración ligera y compatible con CloudKit, como `repeatDay`. `CategoryMemory` ignora lo que viene del modelo. «En qué se va» cuenta lo sugerido, y la lista puede marcarlo como sugerido. **Toca el esquema de `Expense`: por la decisión 2026-10-11, se consulta al dueño antes.**
+- **A. Campo nuevo `categorySource: String?`** (`"yo" | "catalogo" | "modelo"`), opcional. Es una migración ligera y compatible con CloudKit, como `repeatDay`. `CategoryMemory` ignora lo que viene del modelo. «En qué se va» cuenta lo sugerido, y la lista puede marcarlo como sugerido. **Toca el esquema de `Expense`: por la decisión 2026-10-11, se consulta al equipo de producto antes.**
 - **B. Sin tocar el esquema:** la sugerencia vive solo en el caché por comercio y se muestra al vuelo. El gasto conserva `category = nil` hasta que la confirmas. Es más simple, pero «En qué se va» y el CSV no la ven.
 
-Recomendación: **B para la fase 0 y A para la fase 1**, si el dueño aprueba el campo.
+Recomendación: **B para la fase 0 y A para la fase 1**, si el equipo de producto aprueba el campo.
 
 > Hoy ya pasa algo parecido con el catálogo. `ExpenseRecorder.rememberedCategory` escribe la categoría del catálogo en el gasto, y desde ese momento cuenta como «memoria». Con A, ese caso también se arregla, porque queda marcado como `catalogo`.
 
@@ -225,7 +225,7 @@ Ordenadas por valor y esfuerzo, con su choque, si lo hay, con decisiones vigente
 | 3 | **Avisos de Wallet que no entiende `WalletNotice`** (bancos o formatos nuevos) | Solo cuando el parser determinista devuelve `nil`: el modelo extrae `{comercio, tarjeta, fragmentoMonto}`, y `CaptureText` exige que el fragmento esté literal en el aviso. Corre en segundo plano, pero es raro, así que el presupuesto alcanza. | Medio-alto (robustez de la captura) | Bajo | Ninguno; refuerza «nunca adivinar el monto» |
 | 4 | **Buscar como hablas**: «uber de octubre arriba de 200» | El modelo produce un `@Generable struct Filtro { comercio?, categoria?, desde?, hasta?, montoMin?, montoMax? }`, y el filtro lo aplica la app. Cabe en la lista actual (ya filtra por día). | Medio | Bajo | Ninguno |
 | 5 | **Preguntas a Siri**: «¿Cuánto gasté en cafecitos este mes?» | App Intent con texto libre. El modelo mapea «cafecitos» → «Café» (misma validación que §3) y la suma la hace `MonthSummarizer`. En iOS 27, con `Tool`s que devuelven agregados, se pueden contestar preguntas comparativas («¿gasto más que en agosto?»). | Medio | Medio | Ninguno |
-| 6 | **Nombre legible del comercio**: «AMZN MKTP MX*2K3J» → «Amazon», «CLIP*MX TAQ GUERO» → «Taq. El Güero» | Solo **para mostrar**: el gasto guarda el nombre original y se agrega un alias por comercio en el caché. | Medio (la lista se lee mejor) | Bajo | **Roza** el «no unir comercios» de 2026-10-11. Es solo de pantalla, pero lo decide el dueño. |
+| 6 | **Nombre legible del comercio**: «AMZN MKTP MX*2K3J» → «Amazon», «CLIP*MX TAQ GUERO» → «Taq. El Güero» | Solo **para mostrar**: el gasto guarda el nombre original y se agrega un alias por comercio en el caché. | Medio (la lista se lee mejor) | Bajo | **Roza** el «no unir comercios» de 2026-10-11. Es solo de pantalla, pero lo decide el equipo de producto. |
 | 7 | **Ordenar tus categorías**: detecta «Súper», «Super» y «Supermercado» y propone unirlas | Lote ocasional, propuesta con un toque. | Bajo-medio | Bajo | Ninguno |
 | 8 | **Detectar fijos y suscripciones** (§4.2) y ofrecer «¿Lo marco como fijo?» | Determinista; el modelo solo redacta. | Alto | Bajo | Ninguno |
 | 9 | **Modo viaje**: varios gastos en USD o EUR más una aerolínea → «Parece un viaje: ¿los junto como “Viaje NY”?» | Determinista con el texto redactado. | Bajo | Medio | Agrega concepto nuevo (minimalismo) |
@@ -240,7 +240,7 @@ Descartadas a propósito:
 ## 6. Cómo saber si funciona (evaluación)
 
 - **Set dorado** en `Packages/CentavoCore/Tests/Fixtures/comercios.json`: ~200 nombres de comercio reales y desordenados de México (sucursales, `CLIP*`, `MERPAGO*`, `PAYPAL *`, abreviaturas), cada uno con la categoría esperada **o «Ninguna»**. Las pruebas de Linux solo validan el formato y que el catálogo no se contradiga con el set.
-- **Corrida en el iPhone del dueño** (pantalla de Debug, como `DemoData`, o el framework **Evaluations** de iOS 27 en la Mac). Se mide:
+- **Corrida en un iPhone de prueba** (pantalla de Debug, como `DemoData`, o el framework **Evaluations** de iOS 27 en la Mac). Se mide:
   - Aciertos en comercios fuera del catálogo. Meta ≥ 85 %.
   - **Equivocaciones con seguridad**: cuántas veces sugiere algo incorrecto en vez de «Ninguna». Meta ≤ 5 %. Esta importa más que los aciertos: una sugerencia mala molesta más que ninguna.
   - Latencia mediana por comercio.
@@ -248,7 +248,7 @@ Descartadas a propósito:
 - Se vuelve a correr **con cada iOS nuevo** (el modelo cambia: 26.0, 26.4, 27.0…), igual que las capturas de la guía.
 - Para los insights: 30 meses sintéticos (de `DemoData`) y comprobar que `FactCheck` acepte ≥ 90 % de los textos. Los que no pasan usan la plantilla.
 
-## 7. Decisiones que tiene que tomar el dueño
+## 7. Decisiones que tiene que tomar el equipo de producto
 
 1. **Requisito:** estas funciones solo existen en iOS 26 o posterior con Apple Intelligence encendido. En lo demás, la app es idéntica a hoy, sin avisos. *(Recomendado: sí.)*
 2. **¿El modelo escribe la categoría o solo la sugiere?** *(Recomendado: la escribe marcada como «sugerida» con `categorySource`; nunca cuenta como memoria tuya.)* Implica el **cambio de esquema** de §3.4-A.
@@ -260,11 +260,11 @@ Descartadas a propósito:
 
 | Fase | Qué | Cómo se verifica | Issue sugerido |
 |---|---|---|---|
-| **0 · Prueba en el teléfono** (1–2 días) | Pantalla de Debug que clasifica el set dorado con el modelo real y muestra aciertos, latencia y bloqueos. Sin cambios para el usuario. | Números de §6 en el iPhone del dueño. **Ir / no ir.** | CEN-·· «Spike: clasificar comercios con el modelo de Apple» |
-| **1 · Categoría sugerida** | `CategoryPick` en Core + `CategoryClassifier` + caché + clasificación al abrir + hint en la hoja. Esquema: `categorySource` si se aprueba. | `swift test` de Core; CI de iOS; set dorado ≥ meta. | CEN-·· «Sugerir categoría con el modelo local» |
-| **2 · Nota del mes** | `SpendingFacts` + `FactCheck` en Core (se puede hacer **antes** que la fase 1, porque no depende del modelo), redacción con el modelo y una línea en el ticket. | Pruebas por detector; `FactCheck` con salidas adversariales. | CEN-·· «Detectores de insights» y CEN-·· «Nota del mes» |
-| **3 · Captura natural** | Ideas #1 y #3. Después #2 (ticket) en iOS 27. | Set de frases dictadas; el monto siempre lo valida `AmountParser`. | CEN-·· |
-| **4 · Preguntas** | Ideas #4 y #5. | | CEN-·· |
+| **0 · Prueba en el teléfono** (1–2 días) | Pantalla de Debug que clasifica el set dorado con el modelo real y muestra aciertos, latencia y bloqueos. Sin cambios para el usuario. | Números de §6 en un iPhone de prueba. **Ir / no ir.** | «Spike: clasificar comercios con el modelo de Apple» |
+| **1 · Categoría sugerida** | `CategoryPick` en Core + `CategoryClassifier` + caché + clasificación al abrir + hint en la hoja. Esquema: `categorySource` si se aprueba. | `swift test` de Core; CI de iOS; set dorado ≥ meta. | «Sugerir categoría con el modelo local» |
+| **2 · Nota del mes** | `SpendingFacts` + `FactCheck` en Core (se puede hacer **antes** que la fase 1, porque no depende del modelo), redacción con el modelo y una línea en el ticket. | Pruebas por detector; `FactCheck` con salidas adversariales. | «Detectores de insights» y «Nota del mes» |
+| **3 · Captura natural** | Ideas #1 y #3. Después #2 (ticket) en iOS 27. | Set de frases dictadas; el monto siempre lo valida `AmountParser`. | |
+| **4 · Preguntas** | Ideas #4 y #5. | | |
 
 ## Fuentes
 

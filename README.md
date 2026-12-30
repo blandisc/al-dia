@@ -4,7 +4,8 @@
   <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Spendiem app icon">
 </p>
 
-<h1 align="center">Spendiem.</h1>
+<h1 align="center">Spendiem</h1>
+<p align="center">This 0.1.0 snapshot still displays Al día. The app folder and Xcode project keep the name Centavo.</p>
 <p align="center"><strong>Know where your money goes.</strong></p>
 <p align="center">A spending journal for iPhone. No spreadsheet, no bank login.</p>
 <p align="center">iOS 26+ · SwiftUI · Spanish & English</p>
@@ -14,7 +15,7 @@
   <img src="docs/showcase/charges.png" width="235" alt="Calendar with upcoming and paid charges">
   <img src="docs/showcase/wallet.png" width="235" alt="Guided Apple Wallet automation setup">
 </p>
-<p align="center"><sub>Actual simulator captures from the app's automated UI tests, using fictional demo data.</sub></p>
+<p align="center"><sub>Separate examples with sample data. The Wallet guide shows iOS 26.</sub></p>
 
 ## Spend with clarity
 
@@ -29,14 +30,14 @@ Spendiem answers a simple question: **how much can I spend today?** Set a monthl
 
 ## How Apple Wallet capture works
 
-The in-app guide walks you through it, tap by tap. You set it up once.
+The public source archive excludes the signed shortcut. If you don’t see “Add to Shortcuts”, use the in-app step-by-step guide.
 
-- **iOS 27.** The shortcut comes ready-made. Add it to Apple Shortcuts and create the automation that runs it with each Wallet notification, online purchases included.
+- **iOS 27.** Add the shortcut and enable the included automation. Remove the old Transaction automation for this app if present. With both enabled, a purchase may be logged twice.
 - **iOS 26.** Create an automation for contactless payments in Apple Shortcuts, and connect the amount and the merchant to **Log Expense**.
 
 Then pay as usual: Spendiem logs the expense on your iPhone.
 
-Apple doesn't let apps create this automation for you. Spendiem doesn't connect to your bank, and some payments may not come through: add those yourself with **+**.
+Spendiem doesn't connect to your bank, and some payments may not come through: add those yourself with **+**.
 
 ## How repeating charges work
 
@@ -72,10 +73,12 @@ The verification script checks the core package and generates and builds the iOS
 Tools/verify.sh package
 ```
 
+Set `CENTAVO_TEAM` to your team ID for signing. To install, also set `CENTAVO_IPHONE` to your iPhone’s UDID.
+
 A paid Apple Developer account is needed for the standard signing configuration with iCloud. A free account can use the alternative entitlement configuration (shared Keychain only, without iCloud or App Group), keeping expenses on the device:
 
 ```bash
-xcodebuild -scheme Centavo -configuration Release -destination 'platform=iOS,id=<your iPhone>' -allowProvisioningUpdates DEVELOPMENT_TEAM=<your team> CODE_SIGN_ENTITLEMENTS=Centavo/CentavoGratis.entitlements build
+xcodebuild -scheme Centavo -configuration Release -destination "platform=iOS,id=$CENTAVO_IPHONE" -allowProvisioningUpdates DEVELOPMENT_TEAM="$CENTAVO_TEAM" CODE_SIGN_ENTITLEMENTS=Centavo/CentavoGratis.entitlements build
 ```
 
 The entitlement override applies to the app and widget targets, which share the Keychain group. CI verifies the package and app build on pushes to `main` and pull requests; simulator UI tests run on pushes to `main`.
@@ -90,7 +93,5 @@ The entitlement override applies to the app and widget targets, which share the 
 | `Packages/CentavoCore/` | Money, categories, budgets, calendar, CSV and capture logic |
 | `docs/` | Product decisions, design and research |
 | `project.yml` | XcodeGen configuration |
-
-The product is called **Spendiem**. The repository and Xcode targets retain the internal name `Centavo`.
 
 <p align="center"><sub>Built for everyday life.</sub></p>

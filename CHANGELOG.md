@@ -666,10 +666,10 @@
 - Nueva pantalla principal «Noche ticket»: el total del mes, un carrusel que se desliza entre el calendario del mes y tu presupuesto, y la lista de pagos como un ticket. El presupuesto se fija desde el menú «Más». Se quita el total por categoría de esta pantalla.
 - Base del nuevo diseño «Noche ticket»: modo oscuro, color latón y tipografía de ticket. Lógica del calendario y del presupuesto.
 - Captura más confiable: los pagos repetidos y los que Wallet manda vacíos ya no se anotan, y la guía explica qué pagos se capturan solos y cuáles no.
-- Categorías que se recuerdan por comercio: la que usaste la última vez se aplica sola al siguiente pago de ese comercio, incluso a los que captura Wallet. Total por categoría en la pantalla principal y columna nueva en el CSV (CEN-3).
-- Exportar todos los gastos a CSV desde el menú «Más», con la hoja de compartir de iOS (CEN-8).
-- Moneda correcta: cada marcador de Wallet ($, MX$, €, USD, …) se traduce a su código ISO; el total del mes suma solo tu moneda y las demás se muestran aparte. Los reembolsos restan (CEN-4).
-- Agregar un gasto a mano con «+» y editar o borrar cualquier gasto tocándolo (CEN-2).
-- CI en GitHub Actions: corre las pruebas de CentavoCore y el build de iOS en cada PR (CEN-5).
+- Categorías que se recuerdan por comercio: la que usaste la última vez se aplica sola al siguiente pago de ese comercio, incluso a los que captura Wallet. Total por categoría en la pantalla principal y columna nueva en el CSV.
+- Exportar todos los gastos a CSV desde el menú «Más», con la hoja de compartir de iOS.
+- Moneda correcta: cada marcador de Wallet ($, MX$, €, USD, …) se traduce a su código ISO; el total del mes suma solo tu moneda y las demás se muestran aparte. Los reembolsos restan.
+- Agregar un gasto a mano con «+» y editar o borrar cualquier gasto tocándolo.
+- CI en GitHub Actions: corre las pruebas de CentavoCore y el build de iOS en cada PR.
 - Esqueleto inicial: acción «Registrar gasto» para la automatización Transacción de Atajos, parser de montos multi-formato, lista con total del mes y guía de configuración.
 - Al escribir el presupuesto (en la bienvenida o en «Más») ya se ve «Con eso, hoy puedes gastar $402», con lo gastado del mes contado.

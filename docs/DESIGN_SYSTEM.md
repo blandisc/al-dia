@@ -5,7 +5,7 @@
 - Código fuente: `Centavo/Theme/` (tokens) y `Centavo/Components/` (piezas reutilizables).
 - Catálogo visual: `Centavo/Components/DesignSystemCatalog.swift` (ábrelo en el lienzo de Xcode, `#Preview`).
 - Barandal automático: `Tools/lint-design.sh` (corre en `Tools/verify.sh` y en la CI). **Falla** si escribes un número, un tamaño de letra o un color sueltos.
-- Decisiones de diseño: [DECISIONS.md](DECISIONS.md). Estilo aprobado por el dueño: no se cambia sin preguntar.
+- Decisiones de diseño: [DECISIONS.md](DECISIONS.md). Estilo aprobado por el equipo de producto: no se cambia sin preguntar.
 
 ---
 
@@ -314,8 +314,6 @@ Lo que el lint no ve pero también está prohibido: colores con opacidad para te
 **Excepción por línea:** solo si un valor de verdad no es de diseño (p. ej. una altura inicial antes de medir), termina la línea con `// ds-allow: <motivo>`. El lint las cuenta y las lista; cada una se justifica en el PR. Los dibujos de Atajos (`ShortcutsDrawing.swift`, `GuideFrames.swift`) imitan otra app y solo pasan por las reglas de color.
 
 ---
-
-**Sistema base común (D1-B · DB-A, 20 nov 2026).** Además de esta guardia, la CI corre el revisor común de todas las apps (`python3 Tools/sistema-base/revisar.py`, copia de `~/code/interoperabilidad/sistema-base`): botones que dicen qué hacen, la escala 4·8·16·24·32·48·64, letra de 12 o más y toque de 44. Falla solo con lo nuevo; lo que ya había se anota en `sistema-base.json` y solo baja (`--anotar` después de arreglar). No edites `Tools/sistema-base/` aquí: se cambia en la casa y se copia con `copiar.sh`.
 
 ## 6. Dynamic Type y accesibilidad
 

@@ -4,7 +4,8 @@
   <img src="Centavo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="Ícono de Spendiem">
 </p>
 
-<h1 align="center">Spendiem.</h1>
+<h1 align="center">Spendiem</h1>
+<p align="center">Esta copia 0.1.0 todavía muestra Al día. La carpeta de la app y el proyecto de Xcode conservan el nombre Centavo.</p>
 <p align="center"><strong>Sabe en qué se va tu dinero.</strong></p>
 <p align="center">Un diario de gastos para iPhone. Sin hojas de cálculo y sin la clave de tu banco.</p>
 <p align="center">iOS 26 o posterior · SwiftUI · Español e inglés</p>
@@ -14,7 +15,7 @@
   <img src="docs/showcase/charges.png" width="235" alt="Calendario con los cobros que vienen y los ya pagados">
   <img src="docs/showcase/wallet.png" width="235" alt="Guía para conectar Apple Wallet">
 </p>
-<p align="center"><sub>Capturas reales de las pruebas de la app en el simulador, en inglés y con datos inventados.</sub></p>
+<p align="center"><sub>Ejemplos independientes con datos de muestra. La guía de Wallet muestra iOS 26.</sub></p>
 
 ## Gasta con claridad
 
@@ -29,14 +30,14 @@ Spendiem contesta una pregunta: **¿cuánto puedo gastar hoy?** Pones tu presupu
 
 ## Cómo se conecta con Apple Wallet
 
-La guía de la app te lleva toque por toque. Se hace una sola vez.
+El archivo público de código fuente excluye el atajo firmado. Si no ves «Agregar a Atajos», usa la guía paso a paso de la app.
 
-- **iOS 27.** El atajo ya viene armado. Agrégalo a Atajos y crea la automatización que lo corre con cada notificación de Wallet, también en compras en línea.
+- **iOS 27.** Agrega el atajo y activa la automatización incluida. Si ya tenías la de Transacción para esta app, quítala. Con ambas, una compra puede anotarse dos veces.
 - **iOS 26.** Crea en Atajos una automatización para los pagos sin contacto y conecta el importe y el comercio con **Registrar gasto**.
 
 Después paga como siempre: Spendiem anota el gasto en tu iPhone.
 
-Apple no deja que una app cree esta automatización por ti. Spendiem no se conecta a tu banco, y algún pago puede no llegar: ese lo anotas tú con **+**.
+Spendiem no se conecta a tu banco, y algún pago puede no llegar: ese lo anotas tú con **+**.
 
 ## Cómo funcionan los cobros
 
@@ -72,10 +73,12 @@ Tools/verify.sh
 Tools/verify.sh package
 ```
 
+Define `CENTAVO_TEAM` con el identificador de tu equipo para firmar. Para instalar, define también `CENTAVO_IPHONE` con el UDID de tu iPhone.
+
 La firma normal, con iCloud, pide una cuenta de paga de Apple Developer. Con una cuenta gratuita se puede compilar con otros permisos: solo el llavero compartido, sin iCloud ni App Group. Los gastos se quedan en el aparato:
 
 ```bash
-xcodebuild -scheme Centavo -configuration Release -destination 'platform=iOS,id=<tu iPhone>' -allowProvisioningUpdates DEVELOPMENT_TEAM=<tu equipo> CODE_SIGN_ENTITLEMENTS=Centavo/CentavoGratis.entitlements build
+xcodebuild -scheme Centavo -configuration Release -destination "platform=iOS,id=$CENTAVO_IPHONE" -allowProvisioningUpdates DEVELOPMENT_TEAM="$CENTAVO_TEAM" CODE_SIGN_ENTITLEMENTS=Centavo/CentavoGratis.entitlements build
 ```
 
 Ese cambio de permisos aplica a la app y al widget, que comparten el llavero. La CI revisa el paquete y la compilación en cada cambio a `main` y en cada pull request; las pruebas de interfaz corren en cada cambio a `main`.
@@ -90,7 +93,5 @@ Ese cambio de permisos aplica a la app y al widget, que comparten el llavero. La
 | `Packages/CentavoCore/` | Dinero, categorías, presupuestos, calendario, CSV y lectura de pagos |
 | `docs/` | Decisiones de producto, diseño e investigación |
 | `project.yml` | Configuración de XcodeGen |
-
-El producto se llama **Spendiem**. El repositorio y el proyecto de Xcode conservan su nombre interno, `Centavo`.
 
 <p align="center"><sub>Hecha para todos los días.</sub></p>

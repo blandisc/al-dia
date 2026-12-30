@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Leaves in build/testflight/ the .ipa that goes to TestFlight, checked, and uploads nothing:
-# sending it is a decision of the owner's (Transporter, or Xcode › Organizer).
-#
-# Usage: Tools/testflight.sh                    (everything committed)
-#        CENTAVO_ACTUALIZAR_FIRMA=1 Tools/testflight.sh   (lets Xcode create or renew the
-#                                                App Store profiles in the Apple account)
+# Prepara y verifica el archivo de TestFlight sin subirlo.
+# Exporta CENTAVO_TEAM y ejecuta Tools/testflight.sh con el repositorio limpio.
+# CENTAVO_ACTUALIZAR_FIRMA=1 permite a Xcode renovar los perfiles.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-team="${CENTAVO_TEAM:-B7KRCF776Z}"
+team="${CENTAVO_TEAM:-}"
+if [[ -z "${team//[[:space:]]/}" ]]; then
+  echo "Define CENTAVO_TEAM con el identificador de tu equipo de Apple Developer." >&2
+  exit 1
+fi
 data="${CENTAVO_DEVICE_DERIVED_DATA:-/tmp/dd-centavo-device}"
 out="build/testflight"
 fail() { echo "testflight: $1" >&2; exit 1; }

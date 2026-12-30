@@ -16,7 +16,7 @@ Antes, el sistema vivía en la cabeza de quien hizo la app: los colores eran un 
 | 2. Componentes reutilizables | 5 | **8** | 17 piezas públicas nuevas con `#Preview` (botón prominente con Liquid Glass, etiqueta de acción principal, recuadro punteado, campo de monto, etiquetas, filas con ícono, pila adaptable, tarjetas…). `ExpenseListView.swift` sigue largo y con piezas privadas; quedan 34 `textCase(.uppercase)` a mano. |
 | 3. Valores fijos en pantallas | 4 | **9** | 0 números de layout, 0 tamaños de letra con número, 0 interletrados y opacidades sueltos; el lint lo garantiza. 2 excepciones `ds-allow` justificadas. |
 | 4. Dynamic Type y modo oscuro | 6 | **7.5** | Divisor del día y «Mosaico» se acomodan en AX5 (con pruebas), columnas de íconos con `@ScaledMetric`, nada se encoge por debajo de 60 %. Siguen pendientes la versión de día, «Aumentar contraste» y capturas de hojas con letra grande. |
-| 5. Documentación y barandales | 3 | **8.5** | `docs/DESIGN_SYSTEM.md` (lectura obligatoria desde `CLAUDE.md`), lint en `verify.sh` y en la CI de cada PR, catálogo con `#Preview`, receta compilada. Las capturas siguen sin compararse contra una referencia. |
+| 5. Documentación y barandales | 3 | **8.5** | `docs/DESIGN_SYSTEM.md`, lint en `verify.sh` y en la CI de cada PR, catálogo con `#Preview`, receta compilada. Las capturas siguen sin compararse contra una referencia. |
 
 ---
 
@@ -53,7 +53,7 @@ Dibujos de Atajos: siguen con sus medidas propias (180 números); el lint solo l
 ### P1
 1. **Escalas en `Theme`** — `Centavo/Theme/Tokens.swift`: `Theme.Space` (14 pasos + `screen` y `outset`), `Theme.Radius` (8), `Theme.Size` (toque 44 y bases de `@ScaledMetric`), `Theme.Symbol`, `Theme.Stroke`, `Theme.Dash`, `Theme.Opacity`, `Theme.Tracking`, `Theme.MinimumScale`, `Theme.Motion` (+ `Entrance` para la barra del mes y `animation(_:reduceMotion:)`). Geometría de una sola gráfica en `Tokens+Home.swift`, `Tokens+Editor.swift`, `Tokens+Sheets.swift`. ✅
 2. **Roles tipográficos** — `TicketStyle` (24 casos con tamaño, peso y estilo de Dynamic Type) y `.font(.ticket(.rol))`. `.ticket(N)` queda solo para `Theme/` y los dibujos. ✅
-3. **`docs/DESIGN_SYSTEM.md`** — tokens, catálogo de componentes con cuándo usarlos, receta de hoja nueva (compilada como `RecipeSheet` en el catálogo), tabla «nunca / en su lugar», Dynamic Type y accesibilidad. Enlazada desde `CLAUDE.md`. ✅
+3. **`docs/DESIGN_SYSTEM.md`** — tokens, catálogo de componentes con cuándo usarlos, receta de hoja nueva (compilada como `RecipeSheet` en el catálogo), tabla «nunca / en su lugar», Dynamic Type y accesibilidad. ✅
 4. **Componentes públicos** — en `Centavo/Components/`: `ticketProminent(_:)` (une `ProminentCapsule` y `DangerCapsule`, Liquid Glass en iOS 26), `PrimaryButtonLabel`, `SecondaryButton`, `TicketOutline`/`.ticketOutline`, `.ticketPanel`, `.selectableCard`, `.choiceTile`, `AmountInputField`, `TicketTextField`, `SectionLabel`, `HintText`, `NoteText`, `IconRow`, `AdaptiveStack`, `saveBar` (movido), `.ticketPreview`. ✅
 5. **Lint** — `Tools/lint-design.sh` (Python estándar, corre en Linux): números en modificadores de layout, `.ticket(N)`, `.font(.system…)`, estilos de texto del sistema, colores literales y del sistema, botones prominentes a mano, `preferredColorScheme`, `@ScaledMetric` con número. Excepción por línea `// ds-allow: motivo` (se cuenta y se lista; sin motivo falla). En `Tools/verify.sh` y en el job «Pruebas y build» de la CI. ✅
 
