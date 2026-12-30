@@ -11,7 +11,10 @@ extension XCTestCase {
         let deadline = ContinuousClock.now + .seconds(6)
         var previous = read()
         var matches = 0
-        while ContinuousClock.now < deadline {
+        var readings = 0
+        // On a slow machine one reading takes over a second: six seconds alone gave too few to find three alike.
+        while ContinuousClock.now < deadline || readings < 12 {
+            readings += 1
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
             let current = read()
             matches = current == previous ? matches + 1 : 0
