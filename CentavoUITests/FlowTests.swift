@@ -1027,7 +1027,13 @@ final class FlowTests: XCTestCase {
         row.tap()
         require(app.buttons["cancelar-suscripcion"], "No abrió su detalle").tap()
         require(app.staticTexts["¿Dejar de repetir este cobro?"], "No preguntó antes de cancelar")
-        require(app.buttons["pregunta-si"], "La pregunta no tiene cómo decir que sí").tap()
+        let yes = require(app.buttons["pregunta-si"], "La pregunta no tiene cómo decir que sí")
+        // La hoja no llena la pantalla y iOS la dibuja al 96 %.
+        for answer in [yes, require(app.buttons["pregunta-no"], "La pregunta no se puede dejar")] {
+            settled("la pregunta") { answer.frame }
+            XCTAssertTrue(meetsTapMinimum(answer.frame.height), "Mide \(answer.frame.height)")
+        }
+        yes.tap()
         require(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ya no se cobra desde'")).firstMatch,
                 "No dice desde cuándo ya no se cobra")
         snap("cobros-cancelada")

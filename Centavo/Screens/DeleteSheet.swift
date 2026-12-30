@@ -176,9 +176,11 @@ private struct TicketQuestionSheet: View {
                     Text(question.keep)
                         .font(.ticket(.body))
                         .foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.sheetTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("pregunta-no")
             }
         }
         .padding(.horizontal, Theme.Space.screen)

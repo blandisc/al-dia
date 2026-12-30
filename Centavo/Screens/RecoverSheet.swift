@@ -52,6 +52,7 @@ struct RecoverSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .shortSheet()
         .presentationDetents([.height(height)])
         .presentationBackground(Theme.background)
         .presentationCornerRadius(Theme.Radius.sheet)
@@ -271,7 +272,7 @@ struct RecoverSheet: View {
                     .accessibilityHidden(!hasOthers)
             }
         }
-        .frame(minHeight: Theme.Size.tapTarget)
+        .frame(minHeight: Theme.Size.sheetTapTarget)
         .opacity(isStaying ? Theme.Opacity.hidden : Theme.Opacity.visible)
         .disabled(isStaying)
         .accessibilityHidden(isStaying)
@@ -293,7 +294,7 @@ struct RecoverSheet: View {
             .submitLabel(.go)
             .onSubmit { if !password.isEmpty { start(password: password) } }
             .padding(Theme.Space.m)
-            .frame(minHeight: Theme.Size.tapTarget)
+            .frame(minHeight: Theme.Size.sheetTapTarget)
             .ticketPanel()
             .accessibilityIdentifier("recuperar-contrasena")
     }

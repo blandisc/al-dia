@@ -36,6 +36,7 @@ struct NewsSheet: View {
             Theme.background.frame(height: Theme.Space.xl)
         }
         .bottomBar { actions }
+        .shortSheet()
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + Theme.Space.xl + Theme.Size.newsActions)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.background)

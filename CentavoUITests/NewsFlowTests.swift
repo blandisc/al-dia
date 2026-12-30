@@ -185,6 +185,7 @@ final class NewsFlowTests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'novedad-'")).count
         XCTAssertGreaterThan(rows, 0, "La hoja está vacía")
         XCTAssertEqual(Set(verbs).count, rows, "Un renglón no tiene su «Pruébalo»")
+        XCTAssertTrue(meetsTapMinimum(app.buttons["novedades-ver-todo"].frame.height), "«Ver todo» mide \(app.buttons["novedades-ver-todo"].frame)")
         for (index, id) in verbs.enumerated() {
             if index > 0 {
                 app.terminate()

@@ -40,15 +40,27 @@ private struct TicketProminent: ViewModifier {
     }
 }
 
+extension EnvironmentValues {
+    /// The least a button measures to the finger. A sheet that does not fill the screen sets it with `shortSheet()`.
+    @Entry var tapRoom: CGFloat = Theme.Size.tapTarget
+}
+
+extension View {
+    /// For the content of a sheet that does not fill the screen: iOS draws it at 96 %, so its buttons ask for a little more.
+    func shortSheet() -> some View { environment(\.tapRoom, Theme.Size.sheetTapTarget) }
+}
+
 /// A quiet button (a word or a symbol) whose touch area is 44 pt even when what it shows is
 /// smaller. A `.frame` around a `Button` only gives it room: what answers the finger is its
 /// label, so the room goes inside (`Tools/lint-design.sh` catches the frame outside).
 ///
 ///     Button("Listo", action: done).buttonStyle(.tapTarget)
 struct TapTargetButtonStyle: ButtonStyle {
+    @Environment(\.tapRoom) private var room
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .frame(minWidth: Theme.Size.tapTarget, minHeight: Theme.Size.tapTarget)
+            .frame(minWidth: room, minHeight: room)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? Theme.Opacity.unselected : Theme.Opacity.visible)
     }
@@ -198,6 +210,7 @@ struct LinkActionLabel: View {
     var fillsWidth = true
     /// The answer that weighs less, beside the main one.
     var isQuiet = false
+    @Environment(\.tapRoom) private var room
 
     /// A literal: looked up in the catalog.
     init(_ title: LocalizedStringResource, systemImage: String? = nil, alignment: Alignment = .center,
@@ -228,7 +241,7 @@ struct LinkActionLabel: View {
         .foregroundStyle(Theme.brass)
         // On two lines (large text) a button centers them unless told.
         .multilineTextAlignment(alignment == .leading ? .leading : .center)
-        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: Theme.Size.tapTarget, alignment: alignment)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: room, alignment: alignment)
         .contentShape(Rectangle())
     }
 }
