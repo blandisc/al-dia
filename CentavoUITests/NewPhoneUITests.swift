@@ -333,6 +333,34 @@ final class NewPhoneUITests: XCTestCase {
         snap("sube-5-donde")
     }
 
+    /// iCloud dice que lo está mandando y nunca acaba (dueño, 2026-12-31): la pantalla lo dice y deja volver a intentarlo.
+    /// Se pide con `CENTAVO_NUBE`; tarda un poco más de un minuto.
+    func testABackupThatNeverFinishesGoingUpCanBeTriedAgain() throws {
+        let app = open(["-centavo-demo", "-centavo-nube", try cloud().path(percentEncoded: false), "-centavo-sube", "900"])
+        let surface = app.windows.firstMatch
+        if !app.buttons["respaldo-ahora"].waitForExistence(timeout: 5) {
+            app.buttons["Más"].firstMatch.tap()
+            let settings = app.buttons["Ajustes"]
+            for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { surface.swipeUp() }
+            settings.tap()
+            let backup = app.buttons["ajustes-respaldo"]
+            for _ in 0..<8 where !(backup.waitForExistence(timeout: 1) && backup.isHittable) { surface.swipeUp() }
+            backup.tap()
+        }
+        let now = need(app.buttons["respaldo-ahora"], "Sin «Respaldar ahora»")
+        now.tap()
+        sleep(6)
+        XCTAssertFalse(now.isEnabled)
+        let lit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: now)
+        XCTAssertEqual(XCTWaiter.wait(for: [lit], timeout: 80), .completed, "«Respaldar ahora» se quedó apagado")
+        sleep(2)
+        snap("sube-tarda")
+        XCTAssertEqual(app.staticTexts["respaldo-estado"].label, "Falta subirlo a iCloud")
+        now.tap()
+        sleep(6)
+        XCTAssertEqual(app.staticTexts["respaldo-estado"].label, "Subiendo a iCloud", "No volvió a intentarlo")
+    }
+
     // MARK: De un iPhone a otro
 
     private func cloud() throws -> URL {

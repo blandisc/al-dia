@@ -433,7 +433,7 @@ struct BackupSettingsView: View {
             ZStack(alignment: .topLeading) {
                 // The room of the longest one from the start, or the drawing and the button jump as it goes on.
                 if stage != nil {
-                    ForEach([BackupStage.preparing, .uploading, .waiting], id: \.self) { one in
+                    ForEach([BackupStage.preparing, .uploading, .waiting, .slow], id: \.self) { one in
                         words(title: String(localized: one.title), detail: one.detail.map { String(localized: $0) } ?? "").hidden()
                     }
                 }
@@ -1117,20 +1117,25 @@ struct BackupSettingsView: View {
         }
         // From here on it can be left: iCloud goes on by itself.
         working = false
-        cloud = await look()
         if isHere { following = Task { await follow(closing: true) } }
     }
 
     /// Until iCloud has it, what iCloud says. `closing`: the month becomes the key first, and is not asked to fill halfway.
     private func follow(closing: Bool = false) async {
         var asked = 0
+        // iCloud may not even answer: what it doesn't say in time is said for it.
+        let patience = Task {
+            try? await Task.sleep(for: .seconds(Theme.Motion.Key.slowAfter))
+            if !Task.isCancelled, stage?.isBusy == true, !working { say(.slow) }
+        }
+        defer { patience.cancel() }
         while !Task.isCancelled {
             let state = await look()
             guard !Task.isCancelled else { return }
             cloud = state
             switch state {
             case .uploaded: return say(stage == nil || standing != .safe ? nil : .done)
-            case .uploading: say(await Task.detached { DailyBackup.isGoingUp() }.value ? .uploading : .waiting)
+            case .uploading: say(.goingUp(isMoving: await Task.detached { DailyBackup.isGoingUp() }.value, since: last))
             // What failed is said in words, and iCloud tries again by itself: it goes on being asked.
             case .failed: say(nil)
             // In a folder outside iCloud nothing goes up.

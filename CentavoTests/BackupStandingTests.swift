@@ -29,4 +29,16 @@ final class BackupStandingTests: XCTestCase {
         XCTAssertEqual(standing(hoursAgo: nil, cloud: nil, failedHoursAgo: 1), .attention)
         XCTAssertEqual(standing(cloud: .uploading), .uploading)
     }
+
+    /// «Subiendo» se quedó seis minutos con el botón apagado (dueño, 2026-12-31): pasado un minuto lo dice y se puede otra vez.
+    func testGoingUpForTooLongSaysSoAndLetsTryAgain() {
+        func stage(_ seconds: Double, moving: Bool = true) -> BackupStage { .goingUp(isMoving: moving, since: now.addingTimeInterval(-seconds), now: now) }
+        XCTAssertEqual(stage(5), .uploading)
+        for late in [61, 360, 90_000, -7_200] as [Double] {
+            XCTAssertEqual(stage(late), .slow)
+            XCTAssertFalse(stage(late).isBusy, "Se quedó apagado a los \(late) s")
+        }
+        XCTAssertEqual(stage(360, moving: false), .waiting)
+        XCTAssertNotEqual(String(localized: BackupStage.slow.title), String(localized: BackupStage.done.title))
+    }
 }

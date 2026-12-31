@@ -87,12 +87,24 @@ struct BackupKeys: Sendable {
         return ring.write(BackupKeyring.joined(mine, [.own(password, now: now)]))
     }
 
-    /// Whether every key is up in iCloud, beside Spendiem's folder there, not only on its way: without
-    /// it, a backup that did go up opens on no other phone.
-    static func areUp(beside documents: URL) -> Bool {
-        let here = files(beside: documents)
-        return !here.isEmpty && here.allSatisfy { DailyBackup.cloudState(of: $0) == .uploaded }
+    /// Whether the key of the last backup is up in iCloud, beside Spendiem's folder there, not only on its way:
+    /// without it, a backup that did go up opens on no other phone.
+    static func areUp(beside documents: URL, lockedWith name: String?,
+                      state: (URL) -> DailyBackup.CloudState? = DailyBackup.cloudState(of:)) -> Bool {
+        let needed = needed(beside: documents, lockedWith: name)
+        return !needed.isEmpty && needed.allSatisfy { state($0) == .uploaded }
     }
+
+    /// The key that locks the last backup; all of them when it isn't known (one made before 2026-12-31) or isn't
+    /// there. An old one that never finishes going up said «Subiendo» forever of a backup that was already up.
+    static func needed(beside documents: URL, lockedWith name: String?) -> [URL] {
+        let all = files(beside: documents)
+        let its = all.filter { $0.lastPathComponent == name }
+        return its.isEmpty ? all : its
+    }
+
+    /// The file in iCloud of the key with this secret; `nil` if none is there.
+    func fileName(of secret: String) -> String? { cloud().keys.first { $0.secret == secret }?.fileName }
 
     static func files(beside documents: URL) -> [URL] {
         let folder = documents.deletingLastPathComponent().appending(path: "Llaves", directoryHint: .isDirectory)

@@ -76,6 +76,22 @@ final class BackupKeysTests: XCTestCase {
         XCTAssertEqual(Set(a.secrets(password: nil)), [one, two])
     }
 
+    /// Una llave vieja que nunca acaba de subir no detiene al respaldo que cierra otra; la suya, sí.
+    func testOnlyTheKeyOfTheBackupHasToBeUp() throws {
+        let documents = cloud.appending(path: "Documents"), folder = cloud.appending(path: "Llaves")
+        let mine = phone(in: folder), secret = try mine.secretToLock(now: now)
+        let name = try XCTUnwrap(mine.fileName(of: secret))
+        try Data("a medias".utf8).write(to: folder.appending(path: "vieja.llave"))
+        func up(_ lockedWith: String?, stuck: String) -> Bool {
+            BackupKeys.areUp(beside: documents, lockedWith: lockedWith) { $0.lastPathComponent == stuck ? .uploading : .uploaded }
+        }
+        XCTAssertTrue(up(name, stuck: "vieja.llave"))
+        XCTAssertFalse(up(name, stuck: name), "Dijo a salvo sin su llave arriba")
+        XCTAssertFalse(up(nil, stuck: "vieja.llave"), "Sin saber cuál es, todas")
+        XCTAssertFalse(up("borrada.llave", stuck: "vieja.llave"))
+        XCTAssertNil(mine.fileName(of: "otra"))
+    }
+
     func testAnotherICloudAccountGetsTheKeyBeforeItIsUsed() throws {
         let a = phone(in: cloud), secret = try a.secretToLock(now: now)
         try FileManager.default.removeItem(at: cloud)

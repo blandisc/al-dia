@@ -17461,6 +17461,18 @@
         }
       }
     },
+    "Ya está guardado en el iPhone. iCloud está tardando; puedes volver a intentarlo." : {
+      "comment" : "Backup screen: it has been going up for over a minute (2026-12-31).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It’s saved on your iPhone. iCloud is taking a while; you can try again."
+          }
+        }
+      }
+    },
     "Ya está guardado en el iPhone. Sube solo en cuanto iCloud pueda." : {
       "comment" : "Backup screen: where it is kept and how it is going (2026-12-27).",
       "extractionState" : "manual",

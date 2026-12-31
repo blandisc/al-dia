@@ -8,8 +8,19 @@ enum BackupStage: Equatable {
     case uploading
     /// Written on this iPhone; iCloud isn't sending it yet.
     case waiting
+    /// iCloud says it is sending it, and has been saying so for too long (2026-12-31).
+    case slow
     /// Up in iCloud, with the key that opens it.
     case done
+
+    /// What a backup not up yet says. «Subiendo» has an end: iCloud can say it is sending a file and never
+    /// finish, and the screen stayed there with its button off (owner, 2026-12-31).
+    static func goingUp(isMoving: Bool, since written: Date?, now: Date = AppClock.now) -> BackupStage {
+        guard isMoving else { return .waiting }
+        // A date ahead, with the clock set back, doesn't make it wait for that day.
+        guard let written, abs(now.timeIntervalSince(written)) >= Theme.Motion.Key.slowAfter else { return .uploading }
+        return .slow
+    }
 
     /// Another one can't begin yet: this one is still being made or going up.
     var isBusy: Bool { self == .preparing || self == .uploading }
@@ -18,7 +29,7 @@ enum BackupStage: Equatable {
         switch self {
         case .preparing: "Preparando tu respaldo"
         case .uploading: "Subiendo a iCloud"
-        case .waiting: "Falta subirlo a iCloud"
+        case .waiting, .slow: "Falta subirlo a iCloud"
         case .done: "Tus gastos están a salvo"
         }
     }
@@ -29,6 +40,7 @@ enum BackupStage: Equatable {
         case .preparing: "Junta tus gastos y los cierra con llave."
         case .uploading: "Ya está guardado en el iPhone. Si sales de aquí, sigue subiendo."
         case .waiting: "Ya está guardado en el iPhone. Sube solo en cuanto iCloud pueda."
+        case .slow: "Ya está guardado en el iPhone. iCloud está tardando; puedes volver a intentarlo."
         case .done: nil
         }
     }
@@ -56,7 +68,7 @@ struct BackupDrawing: View {
     private var pose: KeyMonth.Pose {
         switch stage {
         case .preparing: .full
-        case .uploading, .waiting: .key
+        case .uploading, .waiting, .slow: .key
         case .done: .shut
         }
     }

@@ -28,6 +28,8 @@ enum DailyBackup {
     static let failedReasonKey = "respaldo.fallo.motivo"
     /// The newest file's name, to ask iCloud whether it went up.
     static let fileKey = "respaldo.archivo"
+    /// The key that file is locked with, by its name in iCloud: only that one has to be up for it to open elsewhere.
+    static let lockedWithKey = "respaldo.archivo.llave"
     /// The last backup went apart, and why (`BackupAsideNote.stored`), until a daily one is
     /// written again (2026-11-11). Like the others, it belongs to this phone.
     static let asideKey = "respaldo.aparte"
@@ -471,7 +473,7 @@ enum DailyBackup {
         let state = cloudState(of: folder.appending(path: name))
         // Up without its key, it opens on no other phone: «a salvo» would be a lie (CI-1).
         guard state == .uploaded, case .missing = BackupPassword.lookup(), let own = ownCloudFolder else { return state }
-        return BackupKeys.areUp(beside: own) ? state : .uploading
+        return BackupKeys.areUp(beside: own, lockedWith: UserDefaults.standard.string(forKey: lockedWithKey)) ? state : .uploading
     }
 
     /// Whether iCloud is sending the last backup, or a key it opens with, right now. Not up yet and not moving,
@@ -483,7 +485,9 @@ enum DailyBackup {
         guard let name = UserDefaults.standard.string(forKey: fileKey), let folder = try? folder() else { return false }
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
-        return isMoving(folder.appending(path: name)) || ownCloudFolder.map { BackupKeys.files(beside: $0).contains(where: isMoving) } == true
+        return isMoving(folder.appending(path: name)) || ownCloudFolder.map {
+            BackupKeys.needed(beside: $0, lockedWith: UserDefaults.standard.string(forKey: lockedWithKey)).contains(where: isMoving)
+        } == true
     }
 
     private static func isMoving(_ url: URL) -> Bool {
@@ -658,6 +662,8 @@ enum DailyBackup {
                 try writeToday(payload, password: password, others: others, now: now, trustingThisPhone: trustingThisPhone)
             }
             record(written, at: now)
+            let lockedWith = await Task.detached { keys.fileName(of: password) }.value
+            UserDefaults.standard.set(lockedWith, forKey: lockedWithKey)
             UserDefaults.standard.set(place, forKey: placeKey)
             NewPhone.noteFirstBackup(at: now)
             return now

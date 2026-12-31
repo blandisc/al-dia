@@ -1182,6 +1182,11 @@ El equipo de producto: «antes aparecía el lugar en donde se hizo el gasto… y
 - **Los gastos que quedaron sin lugar no se rellenan.**
 - Regla para cualquier permiso, en DESIGN_SYSTEM §5. La cuida `PaymentPlaceTests`.
 
+## 2026-12-31 · «Subiendo a iCloud» tiene fin
+El dueño vio la pantalla seis minutos en «Subiendo a iCloud», con el botón apagado.
+- **Pasado un minuto dice que iCloud está tardando,** que ya está guardado en el iPhone, y «Respaldar ahora» se enciende. Sigue preguntando a iCloud; «a salvo» solo cuando de verdad subió. Lo cuida `BackupStandingTests`.
+- **Para decir «a salvo» basta la llave que cierra ese respaldo,** no todas: una vieja que nunca acaba de subir lo dejaba así para siempre. Si no se sabe cuál es, se esperan todas. Lo cuida `BackupKeysTests`.
+
 ## 2026-12-31 · Un cobro que llega con otro precio lo dice y pregunta (FS-5A)
 Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente se esperaba otra vez el precio viejo. De dos propuestas, el equipo de producto eligió decirlo al revisar.
 - **El precio nunca cambia solo.** Confirmar el pago y cambiar lo que se espera son dos decisiones: «Sí, y esperar $229 cada mes» o «Sí, pero seguir con $199». Lo cuida `PriceChangeTests`.

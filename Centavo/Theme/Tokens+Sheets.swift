@@ -71,6 +71,8 @@ extension Theme.Motion {
         static let asks: Double = 1
         static let laterAsks: Double = 5
         static let firstAsks = 60
+        /// «Subiendo» for longer than this is said to be taking long, and it can be tried again.
+        static let slowAfter: Double = 60
         /// Drawings worked out for each second of it; what is between two is filled in.
         static let steps: Double = 30
         /// What it says comes in once the teeth are down, and its expenses are counted with the days.
