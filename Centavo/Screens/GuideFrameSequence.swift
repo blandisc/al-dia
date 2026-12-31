@@ -43,7 +43,9 @@ struct GuideFrameSequence: View {
 
     /// The action in words, led by its number (or a check for what it should look like).
     private func caption(_ frame: GuideFrame, number: Int?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+        // At an accessibility size the number goes above: a long word keeps the whole width
+        // and never breaks in two («Automatizació-n», 2026-12-30).
+        AdaptiveStack(spacing: Theme.Space.s, alignment: .firstTextBaseline) {
             if frame.isResult {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Theme.brass)

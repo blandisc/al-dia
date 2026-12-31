@@ -158,7 +158,7 @@ struct ShortcutInstallView: View {
     }
 
     private func instruction(_ number: String, _ text: LocalizedStringResource) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.sm) {
+        AdaptiveStack(spacing: Theme.Space.sm, alignment: .firstTextBaseline) {
             Text(number)
                 .foregroundStyle(Theme.muted)
                 .monospacedDigit()

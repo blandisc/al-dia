@@ -335,7 +335,7 @@ struct SetupGuideView: View {
 
     /// One numbered instruction of a step: the number in brass, then what to do.
     private func instruction(_ number: String, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.sm) {
+        AdaptiveStack(spacing: Theme.Space.sm, alignment: .firstTextBaseline) {
             Text(number)
                 .foregroundStyle(Theme.muted)
                 .monospacedDigit()
