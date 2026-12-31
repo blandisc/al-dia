@@ -146,8 +146,8 @@ extension View {
         #endif
     }
 
-    /// The small spaced title in a sheet's navigation bar: "NUEVO GASTO". A literal is looked
-    /// up in the catalog.
+    /// The small spaced title in a sheet's navigation bar: "NUEVO GASTO", and the sheet's sides
+    /// alike (`SheetSides`). A literal is looked up in the catalog.
     func ticketBarTitle(_ title: LocalizedStringResource) -> some View {
         ticketBarTitle(String(localized: title))
     }
@@ -155,15 +155,6 @@ extension View {
     /// The same, with a title made at run time, shown as it is.
     @_disfavoredOverload
     func ticketBarTitle<S: StringProtocol>(_ title: S) -> some View {
-        let shown = String(title)
-        return self.toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(shown)
-                    .font(.ticket(.footnoteStrong))
-                    .tracking(Theme.Tracking.title)
-                    .textCase(.uppercase)
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
+        modifier(SheetTitle(shown: String(title)))
     }
 }

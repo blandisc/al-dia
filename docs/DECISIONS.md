@@ -1186,7 +1186,7 @@ El equipo de producto: «antes aparecía el lugar en donde se hizo el gasto… y
 El dueño abrió Spendiem en la mitad del iPhone Duo: «Hoy» se salía por la derecha y empezaba debajo de los botones.
 - **Causa:** el ancho de la lista se medía fuera de la barra. Junto a otra app, iOS para la barra en una columna a la izquierda y la lista seguía creyendo que tenía toda la ventana (469 en vez de 385).
 - **Regla: el ancho se mide dentro de las barras y es el que da la ventana,** nunca el que pide el contenido. La cuida `HalfScreenTests`, con el Duo abierto en cada mitad.
-- La columna libre a la izquierda de las hojas la reserva iOS para sus botones; no se toca.
+- **Regla: en la mitad izquierda, el contenido de una hoja queda igual de lejos de los dos lados y su título al centro.** iOS guarda ahí una columna para los botones, pero una hoja solo tiene la salida, arriba, en el renglón del título: todo quedaba cargado a la derecha junto a una franja vacía. La página recupera esa franja y al deslizar pasa por debajo de la salida. Lo hace `SheetSides`, que viene con `ticketBarTitle`: una hoja nueva no tiene que hacer nada. La columna de la derecha lleva la hora y se queda como la da iOS. Lo cuida `HalfScreenTests`.
 
 ## 2026-12-31 · «Subiendo a iCloud» tiene fin
 El dueño vio la pantalla seis minutos en «Subiendo a iCloud», con el botón apagado.

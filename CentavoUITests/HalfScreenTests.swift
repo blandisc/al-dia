@@ -8,6 +8,7 @@ import XCTest
 final class HalfScreenTests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let env = ProcessInfo.processInfo.environment
+    private var evenSides = false
     private var side: String { env["CENTAVO_MITAD"] ?? "" }
 
     override func setUp() async throws {
@@ -18,10 +19,14 @@ final class HalfScreenTests: XCTestCase {
 
     func testNadaSeCortaNiQuedaBajoLosBotones() throws {
         let app = open()
-        whole(app)
+        // Left in half by the last run, on the side asked for: enough to look at the sheets again.
+        let stays = env["CENTAVO_YA"] != nil && app.windows.firstMatch.frame.width < 500
+        if !stays { whole(app) }
         if side != "entera" {
-            checkHome(app, "antes")
-            halve()
+            if !stays {
+                checkHome(app, "antes")
+                halve()
+            }
             let window = app.windows.firstMatch.frame
             XCTAssertLessThan(window.width, 500, "No quedó junto a otra app")
         }
@@ -30,6 +35,7 @@ final class HalfScreenTests: XCTestCase {
         checkHome(app, "calendario")
         app.buttons["Boleto"].firstMatch.tap()
         guard env["CENTAVO_SOLO_HOY"] == nil else { return }
+        evenSides = side == "izquierda"
         for name in env["CENTAVO_SOLO_GASTO"] == nil ? ["Presupuesto", "Cobros", "Categorías", "Conectar Wallet", "Ajustes"] : [] {
             app.buttons["Más"].firstMatch.tap()
             let item = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.last
@@ -59,7 +65,18 @@ final class HalfScreenTests: XCTestCase {
         sleep(2)
         check(app, "Gasto")
         close(app)
+        evenSides = false
         checkHome(app, "al final")
+        // The system's column comes and goes with a sheet open: what the sheet took back, it returns.
+        guard side == "izquierda" else { return }
+        app.buttons["Más"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Ajustes'")).allElementsBoundByIndex.last?.tap()
+        sleep(2)
+        grow(app)
+        check(app, "Ajustes al crecer")
+        let cells = app.cells.allElementsBoundByIndex.map(\.frame).filter { $0.width > 200 }
+        let sheet = app.navigationBars.firstMatch.frame
+        XCTAssertGreaterThan((cells.map(\.minX).min() ?? 0) - sheet.minX, 12, "La hoja se quedó sin margen al crecer")
     }
 
     // MARK: Lo que se comprueba
@@ -79,6 +96,7 @@ final class HalfScreenTests: XCTestCase {
         let column = bars.filter { $0.minY > window.minY + 90 && $0.maxY < window.maxY - 100 }
         guard let screen = try? app.snapshot() else { return XCTFail("Sin pantalla: \(name)") }
         var wrong: [String] = [], seen = 0
+        if evenSides { wrong += uneven(screen, window) }
         func look(_ one: XCUIElementSnapshot) {
             let frame = one.frame
             if one.elementType == .staticText, !frame.isEmpty, frame.midY > window.minY, frame.midY < window.maxY {
@@ -91,6 +109,31 @@ final class HalfScreenTests: XCTestCase {
         look(screen)
         XCTAssertGreaterThan(seen, 0, "Sin textos: \(name)")
         XCTAssertTrue(wrong.isEmpty, "\(name), ventana \(window): \(wrong.count) — \(wrong.prefix(4).joined(separator: "; "))")
+    }
+
+    /// A sheet beside another app, on the left half: as far from both edges, and its title in the middle.
+    /// (On the right half and on the closed Duo the clock takes a column of its own.)
+    private func uneven(_ screen: XCUIElementSnapshot, _ window: CGRect) -> [String] {
+        var all: [XCUIElementSnapshot] = []
+        func gather(_ one: XCUIElementSnapshot) { all.append(one); one.children.forEach(gather) }
+        gather(screen)
+        guard let bar = all.last(where: { $0.elementType == .navigationBar }) else { return ["sin barra"] }
+        func find(_ one: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+            if one.elementType == .button { return nil }
+            if one.elementType == .staticText, !one.frame.isEmpty { return one }
+            return one.children.lazy.compactMap(find).first
+        }
+        guard let title = find(bar) else { return ["sin título"] }
+        var wrong: [String] = []
+        if abs(title.frame.midX - window.midX) > 2 { wrong.append("título en \(title.frame.midX), no en \(window.midX)") }
+        let below = all.filter { $0.frame.width > window.width / 2 && $0.frame.width < window.width && $0.frame.minY > bar.frame.minY }
+        let cells = below.filter { $0.elementType == .cell }
+        // «Conectar Wallet» has no rows: its widest buttons reach both edges.
+        let wide = cells.isEmpty ? below.filter { $0.elementType == .button } : cells
+        guard let left = wide.map(\.frame.minX).min(), let right = wide.map(\.frame.maxX).max() else { return wrong + ["sin renglones"] }
+        if abs(left - (window.maxX - right)) > 2 { wrong.append("márgenes \(left) y \(window.maxX - right)") }
+        print("MARGEN \(left) \(window.maxX - right), título \(title.frame.midX) de \(window.midX)")
+        return wrong
     }
 
     private func close(_ app: XCUIApplication) {
@@ -111,6 +154,10 @@ final class HalfScreenTests: XCTestCase {
         let screen = springboard.windows.firstMatch.frame
         guard screen.width > 900, app.windows.firstMatch.frame.width < 500 else { return }
         checkHome(app, "mitad-al-abrir")
+        grow(app)
+    }
+
+    private func grow(_ app: XCUIApplication) {
         let isLeft = env["CENTAVO_ESTABA"] != "derecha"
         point(475, 334).press(forDuration: 0.1, thenDragTo: point(isLeft ? 948 : 3, 334), withVelocity: 1200, thenHoldForDuration: 0)
         sleep(4)
