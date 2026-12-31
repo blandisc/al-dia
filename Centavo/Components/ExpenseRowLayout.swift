@@ -13,25 +13,29 @@ struct ExpenseRowLayout<Meta: View, Amount: View>: View {
     let amountHasNote: Bool
     /// The amount answers for the whole row and not for its name: in its middle, like a card's action.
     let centersAmount: Bool
+    /// The row is what is being asked about: its name is never cut, and a long one has the whole width.
+    let showsWholeName: Bool
     @ViewBuilder let meta: Meta
     @ViewBuilder let amount: Amount
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// A literal name: looked up in the catalog.
-    init(name: LocalizedStringResource, tile: CategoryIconTile, amountHasNote: Bool = false, centersAmount: Bool = false,
+    init(name: LocalizedStringResource, tile: CategoryIconTile, amountHasNote: Bool = false, centersAmount: Bool = false, showsWholeName: Bool = false,
          @ViewBuilder meta: () -> Meta, @ViewBuilder amount: () -> Amount) {
-        self.init(name: String(localized: name), tile: tile, amountHasNote: amountHasNote, centersAmount: centersAmount, meta: meta, amount: amount)
+        self.init(name: String(localized: name), tile: tile, amountHasNote: amountHasNote, centersAmount: centersAmount, showsWholeName: showsWholeName,
+                  meta: meta, amount: amount)
     }
 
     /// The name as it arrives (the bank's, the person's), shown as it is.
     @_disfavoredOverload
-    init<S: StringProtocol>(name: S, tile: CategoryIconTile, amountHasNote: Bool = false, centersAmount: Bool = false,
+    init<S: StringProtocol>(name: S, tile: CategoryIconTile, amountHasNote: Bool = false, centersAmount: Bool = false, showsWholeName: Bool = false,
                             @ViewBuilder meta: () -> Meta, @ViewBuilder amount: () -> Amount) {
         self.name = String(name)
         self.tile = tile
         self.amountHasNote = amountHasNote || centersAmount
         self.centersAmount = centersAmount
+        self.showsWholeName = showsWholeName
         self.meta = meta()
         self.amount = amount()
     }
@@ -56,21 +60,26 @@ struct ExpenseRowLayout<Meta: View, Amount: View>: View {
     /// the name, never under the quiet line. The quiet line goes last.
     private var stackedRow: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.sm) {
-                    nameText(lines: 1)
-                    Spacer(minLength: Theme.Space.s)
-                    amount
-                }
-                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                    nameText(lines: nil)
-                    amount
-                }
-            }
+            wholeName
             meta
                 .dynamicTypeSize(...Self.largestMetaType)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The name and the amount beside it, or right under it when they don't fit: neither is cut.
+    private var wholeName: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.sm) {
+                nameText(lines: 1)
+                Spacer(minLength: Theme.Space.s)
+                amount
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                nameText(lines: nil)
+                amount
+            }
+        }
     }
 
     private var row: some View {
@@ -79,14 +88,18 @@ struct ExpenseRowLayout<Meta: View, Amount: View>: View {
             // The quiet line under both: beside the amount, «Elegir categoría · Banco azul» broke in
             // two with the room under the amount empty (IN1, 2026-12-24).
             VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
-                HStack(alignment: centersAmount ? .center : .firstTextBaseline, spacing: Theme.Space.sm) {
-                    VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
-                        // Beside words and not a figure, a long name has the room of two lines.
-                        nameText(lines: centersAmount ? 2 : 1)
-                        if amountHasNote { meta }
+                if showsWholeName, !amountHasNote {
+                    wholeName.frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(alignment: centersAmount ? .center : .firstTextBaseline, spacing: Theme.Space.sm) {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
+                            // Beside words and not a figure, a long name has the room of two lines.
+                            nameText(lines: showsWholeName ? nil : centersAmount ? 2 : 1)
+                            if amountHasNote { meta }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        amount
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    amount
                 }
                 if !amountHasNote { meta }
             }

@@ -181,7 +181,7 @@ struct ChargesView: View {
 
                 if !lists.running.isEmpty {
                     Section {
-                        monthSummary(arrived: lists.arrived, coming: lists.coming)
+                        monthSummary(arrived: lists.arrived, coming: lists.coming, asks: lists.running.count(where: \.asks))
                     } header: {
                         Text("Este mes").ticketCaption()
                     }
@@ -481,13 +481,13 @@ struct ChargesView: View {
 
     /// The month's charges against the budget they come out of (C2, 2026-12-22): «$2,000 de
     /// tus $8,000», what was charged, what is to come and what is left for the rest.
-    private func monthSummary(arrived: Decimal, coming: Decimal) -> some View {
+    private func monthSummary(arrived: Decimal, coming: Decimal, asks: Int) -> some View {
         let total = arrived + coming
         let budget = BudgetStore.amount(from: storedBudget)
         return VStack(alignment: .leading, spacing: Theme.Space.sm) {
             FigureTitle(figure: money(total, primary), sentence: summaryTitle(total, budget))
             summaryBar(of: max(total, budget ?? 0), arrived: arrived, coming: coming)
-            NoteText(summaryNote(total, budget, arrived: arrived, coming: coming), color: Theme.muted)
+            NoteText(summaryNote(total, budget, arrived: arrived, coming: coming, asks: asks), color: Theme.muted)
             if budget == nil {
                 NoteText("Con un presupuesto, Spendiem aparta lo que falta de tus cobros.", color: Theme.faint)
             }
@@ -504,11 +504,11 @@ struct ChargesView: View {
         return String(localized: "\(figure) de tus \(money(budget, primary))")
     }
 
-    private func summaryNote(_ total: Decimal, _ budget: Decimal?, arrived: Decimal, coming: Decimal) -> String {
+    private func summaryNote(_ total: Decimal, _ budget: Decimal?, arrived: Decimal, coming: Decimal, asks: Int) -> String {
         let charged = money(arrived, primary)
         let toCome = money(coming, primary)
         var note = coming > 0 ? String(localized: "\(charged) ya se cobraron, \(toCome) por venir.")
-            : String(localized: "Este mes ya no falta ninguno.")
+            : SubscriptionWords.nothingToCome(asks: asks)
         guard let budget else { return note }
         if total > budget {
             note += " " + String(localized: "Pasan tu presupuesto por \(money(total - budget, primary)).")

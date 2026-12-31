@@ -649,7 +649,7 @@ struct ChargeCheckView: View {
         let custom = UserCatalog.decode(UserDefaults.standard.string(forKey: UserCatalog.categoriesKey) ?? "")
         return ExpenseRowLayout(name: row.shownName, tile: CategoryIconTile(
             icon: category.isEmpty ? "tag" : CategoryStyle.icon(for: category, custom: custom),
-            color: category.isEmpty ? nil : colors.category(category), background: Theme.raised), amountHasNote: isAnswer) {
+            color: category.isEmpty ? nil : colors.category(category), background: Theme.raised), amountHasNote: isAnswer, showsWholeName: true) {
             let day = Text(SubscriptionWords.day(row.date))
             if isAnswer {
                 ExpenseMetaText(parts: [day] + (change.map { [Text(SubscriptionWords.difference($0, main: primary))] } ?? []))

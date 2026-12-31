@@ -39,7 +39,12 @@ struct PriceChangePage<Payment: View>: View {
             }
             Section { payment.evenRow() } header: { Text("¿Fue este pago?").ticketCaption() }
                 .listRowBackground(Theme.surface)
-            if answersScroll { answers.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets()) }
+            if answersScroll {
+                answers
+                    // With the space between sections, the gap every other card has under it (`Theme.Space.xl`).
+                    .padding(.top, Theme.Space.xl - Theme.Space.s)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
+            }
         }
         .ticketForm()
         .staysUnderItsBar()

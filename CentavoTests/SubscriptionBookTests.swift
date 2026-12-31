@@ -365,6 +365,13 @@ final class SubscriptionBookTests: XCTestCase {
         XCTAssertEqual(try reserved(SubscriptionBook.saved, now: now), 390)
     }
 
+    /// «Ya no falta ninguno» junto a un cobro que todavía pregunta se contradecía.
+    func testNothingIsMissingOnlyOnceEverythingIsAnswered() {
+        XCTAssertEqual(SubscriptionWords.nothingToCome(asks: 0), "Este mes ya no falta ninguno.")
+        XCTAssertEqual(SubscriptionWords.nothingToCome(asks: 1), "Falta revisar 1.")
+        XCTAssertEqual(SubscriptionWords.nothingToCome(asks: 3), "Falta revisar 3.")
+    }
+
     func testAMonthAheadBecomesThisMonthAndNeverGoesPast() {
         XCTAssertEqual(ViewedMonth.offset(2, from: at(11, 30), to: at(12, 1), calendar: calendar), 1)
         XCTAssertEqual(ViewedMonth.offset(1, from: at(10, 30), to: at(12, 1), calendar: calendar), 0)

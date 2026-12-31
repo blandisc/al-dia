@@ -1049,6 +1049,10 @@ final class FlowTests: XCTestCase {
         openCharges(app)
         let row = require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros»")
         XCTAssertTrue(row.label.contains("$30 más") && row.label.contains("$279"), row.label)
+        // Cine Norte y el internet preguntan: el resumen no puede decir que ya no falta ninguno.
+        let summary = require(app.descendants(matching: .any)["cobros-resumen"].firstMatch, "Falta el resumen del mes")
+        XCTAssertFalse(summary.label.contains("ya no falta ninguno"), summary.label)
+        XCTAssertTrue(summary.label.contains("Falta revisar 2") || summary.label.contains("por venir"), summary.label)
         snap("subio-cobros")
         row.tap()
         let head = require(app.descendants(matching: .any)["cuanto-cambio"].firstMatch, "No dice cuánto subió")

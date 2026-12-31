@@ -419,6 +419,11 @@ enum SubscriptionWords {
         return change.isRise ? String(localized: "\(much) más") : String(localized: "\(much) menos")
     }
 
+    /// Nothing left to come this month. With charges still to answer, that they are missing goes first: «none left» beside one read as a mistake.
+    static func nothingToCome(asks: Int) -> String {
+        asks > 0 ? String(localized: "Falta revisar \(asks).") : String(localized: "Este mes ya no falta ninguno.")
+    }
+
     /// «Llegó de $229».
     static func came(_ change: PriceChange, main: String) -> String {
         String(localized: "Llegó de \(price(change.paid, currency: change.currency, main: main))")

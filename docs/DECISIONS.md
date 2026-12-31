@@ -1190,3 +1190,4 @@ Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente
 - **«Deshacer» deja una marca vacía, no quita la marca:** sin ella, la respuesta regresaba del otro iPhone.
 - **Con la hoja ya cerrada,** el detalle ofrece «Volver a esperar $199» hasta que se paga otro cobro.
 - No cambia lo que se guarda: es la lista de precios que ya existía.
+- **«Cobros» no dice «ya no falta ninguno» si queda algo por contestar:** dice «Falta revisar 1».
