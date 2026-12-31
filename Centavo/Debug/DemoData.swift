@@ -351,9 +351,14 @@ enum DemoData {
                                        date: paid, category: "Servicios", rawAmount: "$420.00"))
             }
         }
+        let arguments = ProcessInfo.processInfo.arguments
+        let several = arguments.contains("-centavo-cobros-cambian"), yearlyName = "Club Deportivo y Cultural del Valle Norte"
+        if several { all.append((yearlyName, "figure.run", 3, 12, 4_800, "MXN", 12, false)) }
         let list = all.compactMap { name, icon, color, day, amount, currency, every, estimated -> Subscription? in
-            guard let first = at(day, 12, 2) else { return nil }
-            for ago in 0...2 where (2 - ago) % every == 0 {
+            // The yearly one of `-cambian`, of this very month.
+            let start = name == yearlyName ? 0 : 2
+            guard let first = at(day, 12, start) else { return nil }
+            for ago in 0...start where (start - ago) % every == 0 {
                 guard let date = at(day, 9, ago), date < AppClock.now, !(name == "Internet" && ago == 0) else { continue }
                 context.insert(Expense(amount: amount, currencyMarker: currency == "MXN" ? "$" : currency, merchant: name,
                                        card: "Banco azul", date: date, category: "Suscripciones"))
@@ -363,6 +368,21 @@ enum DemoData {
             return Subscription(id: id, name: name, icon: icon, color: color,
                                 terms: .init(from: first, amount: amount, currency: currency, estimated: estimated,
                                              rule: .months(every), first: first, day: day))
+        }
+        // `-centavo-cobros-sube`, `-baja`, `-sube-mucho`: «Cine Norte» came this month for another amount. `-sube-dos`: twice,
+        // each for another amount. `-cambian`: a yearly one with a long name rose, and the gym fell.
+        let other: Decimal? = arguments.contains("-centavo-cobros-sube-mucho") ? 1_234_567.89 : arguments.contains("-centavo-cobros-baja") ? 219
+            : arguments.contains("-centavo-cobros-sube") || arguments.contains("-centavo-cobros-sube-dos") ? 279 : nil
+        if let other, let day = at(12, 9, 0),
+           let paid = try? context.fetch(FetchDescriptor<Expense>()).first(where: { $0.merchant == "Cine Norte" && $0.date == day }) {
+            paid.amount = other
+            if arguments.contains("-centavo-cobros-sube-dos"), let late = at(14, 9, 0) {
+                context.insert(Expense(amount: 299, currencyMarker: "$", merchant: "Cine Norte", card: "Banco azul", date: late, category: "Salidas"))
+            }
+        }
+        if several, let paid = try? context.fetch(FetchDescriptor<Expense>()) {
+            paid.first { $0.merchant == yearlyName }?.amount = 5_350.50
+            if let day = at(1, 9, 0) { paid.first { $0.merchant == "Gimnasio Roble" && $0.date == day }?.amount = 600 }
         }
         // The internet came two days late and under another name.
         if let late = at(17, 10, 0) {

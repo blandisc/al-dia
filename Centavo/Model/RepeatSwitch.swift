@@ -331,7 +331,7 @@ enum RepeatSwitch {
         let isEarlier = Subscription.dueKey(day) < Subscription.dueKey(last)
         let today = Calendar.current.startOfDay(for: now), since = day.addingTimeInterval(1)
         // Some that came by the rule before are still to be answered: they stay, and the new one starts today.
-        if isEarlier, since < today, one.dues(in: DateInterval(start: since, end: today)).contains(where: { one.marks[Subscription.dueKey($0.date)] == nil }) {
+        if isEarlier, since < today, one.dues(in: DateInterval(start: since, end: today)).contains(where: { one.isUnsaid($0.date) }) {
             return one.change(to: terms, lastPaid: last, now: now)
         }
         one.change(to: terms, lastPaid: day, now: now)
@@ -347,7 +347,7 @@ enum RepeatSwitch {
         // What this rule would have asked for before today was never due: it came by the other one.
         guard isEarlier, since < today else { return }
         for due in one.dues(in: DateInterval(start: since, end: today))
-        where one.marks[Subscription.dueKey(due.date)] == nil { one.skip(due.date) }
+        where one.isUnsaid(due.date) { one.skip(due.date) }
     }
 
     /// One that waited is written down by the app from now on: its last payment is the one it repeats,

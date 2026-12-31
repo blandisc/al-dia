@@ -44,7 +44,11 @@ extension ChargeItem {
         let price = spokenMoney(amount, isoCode: currency, label: "", main: main)
         switch status {
         case .paid: return String(localized: "\(name), \(price), pagado")
-        case .ask: return String(localized: "\(name), \(price), por verificar")
+        case .ask:
+            if let priceChange {
+                return "\(name). \(SubscriptionWords.came(priceChange, main: main)), \(SubscriptionWords.difference(priceChange, main: main))"
+            }
+            return String(localized: "\(name), \(price), por verificar")
         case .next:
             if isEstimated { return String(localized: "\(name), unos \(price), por venir") }
             return String(localized: "\(name), \(price), por venir")
@@ -105,11 +109,15 @@ struct ChargeRow: View {
         saysDay ? [Text(SubscriptionWords.listDay(item.date, underItsMonth: true)), Text(item.ruleText)] : [Text(item.ruleText)]
     }
 
+    private var status: String? {
+        item.priceChange.map { SubscriptionWords.difference($0, main: currency) } ?? item.statusText
+    }
+
     private var amount: some View {
-        Text(SubscriptionWords.price(item.amount, currency: item.currency, main: currency, isEstimated: item.isEstimated))
+        Text(SubscriptionWords.price(item.priceChange?.paid ?? item.amount, currency: item.currency, main: currency, isEstimated: item.isEstimated))
             .font(.ticket(.rowAmount))
             .foregroundStyle(Theme.ink)
-            .underStatus(item.statusText, needsLook: item.status == .ask)
+            .underStatus(status, needsLook: item.status == .ask)
             .lineLimit(1)
             .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
     }
@@ -117,7 +125,7 @@ struct ChargeRow: View {
     var body: some View {
         Button(action: open) {
             ExpenseRowLayout(name: item.name, tile: CategoryIconTile(icon: item.icon, color: item.tint),
-                             amountHasNote: item.statusText != nil) {
+                             amountHasNote: status != nil) {
                 ExpenseMetaText(parts: metaParts)
             } amount: {
                 amount
@@ -189,6 +197,7 @@ struct UpcomingCharges: View {
     @Binding var showsAll: Bool
     let open: (SubscriptionRoute) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var rows: [ChargeItem] { isPast ? charges.paid : charges.next }
     private var isEmpty: Bool { charges.items.isEmpty && !charges.hasSubscriptions }
@@ -210,8 +219,7 @@ struct UpcomingCharges: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.none) {
             ForEach(charges.asks) { item in
-                ChargeNotice(icon: item.icon, color: item.tint, title: String(localized: "¿Se cobró \(item.name)?"),
-                             detail: "\(SubscriptionWords.day(item.date)) · \(price(item))", verb: "Revisar",
+                ChargeNotice(icon: item.icon, color: item.tint, title: askTitle(item), detail: askDetail(item), verb: "Revisar",
                              identifier: "revisar-\(item.name)") { open(SubscriptionRoute(item)) }
                     .padding(.bottom, item.id == charges.asks.last?.id ? Theme.Space.xl : Theme.Space.s)
             }
@@ -224,6 +232,18 @@ struct UpcomingCharges: View {
             if isEmpty { invitation } else { list }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func askTitle(_ item: ChargeItem) -> String {
+        guard let change = item.priceChange else { return String(localized: "¿Se cobró \(item.name)?") }
+        return change.isRise ? String(localized: "Subió \(item.name)") : String(localized: "Bajó \(item.name)")
+    }
+
+    private func askDetail(_ item: ChargeItem) -> String {
+        guard let change = item.priceChange else { return "\(SubscriptionWords.day(item.date)) · \(price(item))" }
+        // With the largest type, one under the other: in one line, the amount broke apart from its «más».
+        let between = typeSize.isAccessibilitySize ? "\n" : " · "
+        return SubscriptionWords.came(change, main: currency) + between + SubscriptionWords.difference(change, main: currency)
     }
 
     private func price(_ item: ChargeItem) -> String {

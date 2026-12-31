@@ -136,6 +136,20 @@ enum SubscriptionBook {
         })
     }
 
+    /// What was answered to a payment that came for another amount (FS-5A). `nil` if that charge is no longer there.
+    @MainActor static func accept(_ change: PriceChange, isNewPrice: Bool) -> PriceAnswer? {
+        var answer: PriceAnswer?
+        self.change(change.subscription) { answer = $0.accept(change, isNewPrice: isNewPrice) }
+        ChargeNotices.refresh()
+        return answer
+    }
+
+    /// «Deshacer», right after it.
+    @MainActor static func takeBack(_ answer: PriceAnswer) {
+        change(answer.change.subscription) { $0.takeBack(answer) }
+        ChargeNotices.refresh()
+    }
+
     /// This phone's list and iCloud's as one: what each still has to write, `nil` when it already
     /// says the same, so two phones never answer each other forever.
     static func join(mine: String, remote: String) -> (local: String?, cloud: String?) {
@@ -240,6 +254,8 @@ struct ChargeItem: Identifiable, Hashable {
     /// Its money is still to leave (`SubscriptionCharge.isPending`).
     let isPending: Bool
     let ruleText: String
+    /// Its payment came for another amount: how much (`PriceChange`).
+    var priceChange: PriceChange?
 
     var day: Int { Calendar.current.component(.day, from: date) }
 }
@@ -291,7 +307,9 @@ struct MonthCharges: Equatable {
         let joined = Set(charges.compactMap { $0.payment?.index })
         var items = charges
             .filter { $0.date >= window.start && $0.date < window.end }
-            .compactMap { charge -> ChargeItem? in byID[charge.subscription].map { item(charge, of: $0) } }
+            .compactMap { charge -> ChargeItem? in
+                byID[charge.subscription].map { item(charge, of: $0, priceChange: SubscriptionCharges.priceChange(of: charge, in: $0, among: charges)) }
+            }
         // One charge, one row: what the app wrote down and pays a subscription is already there.
         let written = rows.indices.filter { !joined.contains($0) }.map { rows[$0] }
         items += fixed(written, window: window, now: now, originals: originals, plans: plans, primary: primary, catalog: catalog)
@@ -322,14 +340,14 @@ struct MonthCharges: Equatable {
         return MonthCharges(items: items, repeated: repeated, doubled: doubled, hasSubscriptions: !subscriptions.isEmpty)
     }
 
-    static func item(_ charge: SubscriptionCharge, of subscription: Subscription) -> ChargeItem {
+    static func item(_ charge: SubscriptionCharge, of subscription: Subscription, priceChange: PriceChange? = nil) -> ChargeItem {
         let terms = subscription.current
         let status: ChargeItem.Status = charge.isPaid ? .paid : charge.isAsk ? .ask : .next
         return ChargeItem(id: subscription.id.uuidString + Subscription.dueKey(charge.due),
                           source: .subscription(subscription.id, due: charge.due), name: subscription.name,
                           icon: subscription.icon, color: subscription.color, date: charge.date, amount: charge.amount,
                           currency: charge.currency, isEstimated: charge.isEstimated, status: status,
-                          isPending: charge.isPending, ruleText: SubscriptionWords.rule(terms.repeatRule))
+                          isPending: charge.isPending, ruleText: SubscriptionWords.rule(terms.repeatRule), priceChange: priceChange)
     }
 
     /// The fixed expenses of the month: the ones written down, and the ones to come.
@@ -387,6 +405,31 @@ enum SubscriptionWords {
         case .months(12): String(localized: "Cada año")
         case .months(let count): String(localized: "Cada \(count) meses")
         }
+    }
+
+    /// «cada mes», inside a sentence.
+    static func ruleInSentence(_ rule: RepeatRule) -> String {
+        let text = self.rule(rule)
+        return text.prefix(1).lowercased() + text.dropFirst()
+    }
+
+    /// «$30 más», «$30 menos»: what came against what was expected (FS-5A).
+    static func difference(_ change: PriceChange, main: String) -> String {
+        let much = price(change.difference, currency: change.currency, main: main)
+        return change.isRise ? String(localized: "\(much) más") : String(localized: "\(much) menos")
+    }
+
+    /// «Llegó de $229».
+    static func came(_ change: PriceChange, main: String) -> String {
+        String(localized: "Llegó de \(price(change.paid, currency: change.currency, main: main))")
+    }
+
+    /// «Subió este mes»; of one that isn't of every month, or is of another one, «Subió esta vez».
+    static func changed(_ change: PriceChange, rule: RepeatRule, now: Date = AppClock.now) -> String {
+        if rule == .monthly, MonthNavigator.isSameMonth(change.due, as: now) {
+            return change.isRise ? String(localized: "Subió este mes") : String(localized: "Bajó este mes")
+        }
+        return change.isRise ? String(localized: "Subió esta vez") : String(localized: "Bajó esta vez")
     }
 
     /// «15 dic», inside a sentence; «3 ene 2027» when it is another year's.

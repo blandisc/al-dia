@@ -11,6 +11,7 @@
 - Debajo, «Cobros que vienen» con el total de cada moneda. Las flechas del mes llegan hasta un año adelante.
 - Si un pago se repite, Spendiem ofrece juntarlo como un cobro. Nada se junta sin tu «Juntar», y tus gastos no cambian.
 - Si un cobro no está claro, Spendiem pregunta: fue este pago, falta anotarlo, todavía no llega o esta vez no se cobró.
+- **Si un cobro llega más caro o más barato, Spendiem te dice cuánto** («$30 más») y te pregunta si fue ese pago y qué esperar cada mes. El precio nunca cambia sin que lo digas, y se puede deshacer.
 - Lo que falta por cobrarse en el mes se aparta de «Hoy puedes gastar», una sola vez por cobro. La sección de cobros y «ver cuenta» dicen cuánto, y Siri también.
 
 ### Removed

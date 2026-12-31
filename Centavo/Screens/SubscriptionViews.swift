@@ -54,11 +54,12 @@ private struct WrittenChargeView: View {
 }
 
 /// The subscription's symbol, name and price, leading every sheet about it.
-private struct SubscriptionHead: View {
+struct SubscriptionHead: View {
     let name: String
     let icon: String
     let color: Color
-    let price: String
+    /// `nil` where the price is what is being asked about, and is said right under.
+    var price: String?
     let detail: String
     /// How it is noted: «Se anota cuando llega tu pago».
     var how: String?
@@ -92,11 +93,13 @@ private struct SubscriptionHead: View {
                     .rowName()
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(price)
-                    .font(.ticket(.heading))
-                    .foregroundStyle(isOver ? Theme.muted : Theme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(Theme.MinimumScale.figure)
+                if let price {
+                    Text(price)
+                        .font(.ticket(.heading))
+                        .foregroundStyle(isOver ? Theme.muted : Theme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(Theme.MinimumScale.figure)
+                }
                 ExpenseMetaText(detail)
                 if let how { ExpenseMetaText(how) }
                 if let status {
@@ -117,13 +120,15 @@ private struct SubscriptionHead: View {
 }
 
 /// A line of a sheet: what it is and, at the other end, what it says.
-private struct FactRow: View {
+struct FactRow: View {
     let title: String
     let value: String
+    /// The value is what the row is for («20 dic · $229»): it leads, in this color.
+    var figure: Color?
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var name: some View { Text(title).font(.ticket(.body)).foregroundStyle(Theme.ink) }
-    private var fact: some View { Text(value).font(.ticket(.callout)).foregroundStyle(Theme.muted) }
+    private var name: some View { Text(title).font(.ticket(.body)).foregroundStyle(figure == nil ? Theme.ink : Theme.muted) }
+    private var fact: some View { Text(value).font(.ticket(figure == nil ? .callout : .bodyMedium)).foregroundStyle(figure ?? Theme.muted) }
 
     var body: some View {
         Group {
@@ -319,6 +324,16 @@ struct SubscriptionDetailView: View {
                     FactRow(title: String(localized: "Siguen"),
                             value: SubscriptionWords.following(next.terms.repeatRule, anchor: next.terms.first, day: next.terms.day, after: next.date))
                 }
+                if let old = one.previousPrice(among: ledger.charges) {
+                    // «Deshacer» with its sheet already closed (FS-5A).
+                    Button {
+                        SubscriptionBook.change(id) { $0.restorePrice(among: ledger.charges) }
+                        ChargeNotices.refresh()
+                    } label: { LinkActionLabel(String(localized: "Volver a esperar \(price(old, terms.currency))"), alignment: .leading) }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("volver-al-precio")
+                        .evenRow()
+                }
                 if !isCancelled { NoticeToggle(isOn: noticeChoice(one), isFact: true).id(NoticeSection.row) }
             } header: {
                 if isCancelled { Text("Cancelado").ticketCaption() } else { Text("Próximo cobro").ticketCaption() }
@@ -427,34 +442,131 @@ struct ChargeCheckView: View {
     @State private var problem: SaveProblem?
     /// A second tap while the sheet goes down would write the expense twice.
     @State private var answered = false
+    @State private var path: [Step] = []
+    /// The change being answered: with its payment joined there is none to ask about, and the page would turn into
+    /// another one while the next slides over it.
+    @State private var held: PriceChange?
+
+    /// What comes after the first question, when the payment came for another amount (FS-5A, 2026-12-31).
+    private enum Step: Hashable {
+        /// Of several payments, the one picked.
+        case price(PriceChange)
+        /// It wasn't that payment.
+        case other(PriceChange)
+        case done(PriceAnswer)
+    }
 
     private var primary: String { CurrencyPreference.resolve(storedCurrency) }
 
     var body: some View {
-        let all = Subscription.decode(stored)
-        NavigationStack {
-            Group {
-                if let one = all.first(where: { $0.id == id }) {
-                    form(one, SubscriptionLedger.read(all, primary: primary, in: context, around: due).only(id))
+        NavigationStack(path: $path) {
+            page { one, ledger in
+                if let change = held ?? charge(in: ledger).flatMap({ SubscriptionCharges.priceChange(of: $0, in: one, among: ledger.charges) }) {
+                    pricePage(change, one, ledger) { path.append(.other(change)) }
                 } else {
-                    Theme.background
+                    form(one, ledger)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle("Revisar cobro")
             .toolbar { CloseItem { dismiss() } }
-            .problemAlert(problem: $problem)
+            .navigationDestination(for: Step.self, destination: destination)
+        }
+        .problemAlert(problem: $problem)
+    }
+
+    /// Any of its pages, of the charge as it is now. Deleted meanwhile, only the paper.
+    private func page(@ViewBuilder _ content: (Subscription, SubscriptionLedger) -> some View) -> some View {
+        let all = Subscription.decode(stored)
+        return Group {
+            if let one = all.first(where: { $0.id == id }) {
+                content(one, SubscriptionLedger.read(all, primary: primary, in: context, around: due).only(id))
+            } else {
+                Theme.background
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func destination(_ step: Step) -> some View {
+        switch step {
+        case .price(let change):
+            // Not that one: back to the rest of them.
+            page { one, ledger in pricePage(change, one, ledger) { path.removeAll() } }
+                .ticketBarTitle("Revisar cobro")
+        case .other(let change):
+            page { one, ledger in otherPage(change, one, ledger) }
+                .ticketBarTitle("Revisar cobro")
+        case .done(let answer):
+            page { one, ledger in
+                PriceAnswerPage(answer: answer, subscription: one, ledger: ledger, primary: primary) { undo(answer) }
+            }
+            .ticketBarTitle("Cobro")
+            // Its way back is «Deshacer»: the question behind it is already answered.
+            .navigationBarBackButtonHidden()
+            .toolbar { CloseItem { dismiss() } }
         }
     }
 
+    private func charge(in ledger: SubscriptionLedger) -> SubscriptionCharge? {
+        ledger.charges.first { Calendar.current.isDate($0.due, inSameDayAs: due) }
+    }
+
+    private func pricePage(_ change: PriceChange, _ one: Subscription, _ ledger: SubscriptionLedger, notThis: @escaping () -> Void) -> some View {
+        PriceChangePage(change: change, subscription: one, primary: primary, answer: { accept(change, isNewPrice: $0) }, notThis: notThis) {
+            if let row = ledger.rows.first(where: { change.payment.isOf($0) }) { candidate(row, change.payment, isAnswer: false) }
+        }
+    }
+
+    private func otherPage(_ change: PriceChange, _ one: Subscription, _ ledger: SubscriptionLedger) -> some View {
+        OtherPaymentPage(change: change, subscription: one, primary: primary, notYet: { reject([change.payment]) }, skip: skip) {
+            if hasCome, !ledger.isUnread {
+                writing(one, one.current, price: SubscriptionWords.price(change.expected, currency: change.currency, main: primary))
+            }
+        }
+    }
+
+    private func accept(_ change: PriceChange, isNewPrice: Bool) {
+        // The second tap finds the first one's page already on its way.
+        if case .done = path.last { return }
+        // Asked again: the payment may have been deleted, or joined on the other iPhone, with this sheet open.
+        let ledger = SubscriptionLedger.read(SubscriptionBook.saved, primary: primary, in: context, around: due).only(id)
+        guard case .ask(let likely) = charge(in: ledger)?.state,
+              likely.contains(where: { $0.date == change.payment.date && $0.amount == change.paid && $0.merchant == change.payment.merchant })
+        else { return dismiss() }
+        if path.isEmpty { held = change }
+        guard let answer = SubscriptionBook.accept(change, isNewPrice: isNewPrice) else { return dismiss() }
+        path.append(.done(answer))
+    }
+
+    private func undo(_ answer: PriceAnswer) {
+        guard case .done = path.last else { return }
+        SubscriptionBook.takeBack(answer)
+        held = nil
+        path.removeLast()
+    }
+
+    private func reject(_ payments: [SubscriptionPayment]) {
+        SubscriptionBook.change(id) { one in payments.forEach { one.separate($0, from: due) } }
+        dismiss()
+    }
+
+    private func skip() {
+        SubscriptionBook.change(id) { $0.skip(due) }
+        dismiss()
+    }
+
     private func form(_ one: Subscription, _ ledger: SubscriptionLedger) -> some View {
-        let charge = ledger.charges.first { Calendar.current.isDate($0.due, inSameDayAs: due) }
+        let charge = charge(in: ledger)
         let dueDay = Calendar.current.dateInterval(of: .day, for: due)
         let terms = dueDay.flatMap { one.dues(in: $0).first?.terms } ?? one.current
         var likely: [SubscriptionPayment] = []
         if case .ask(let found) = charge?.state { likely = found }
         let price = SubscriptionWords.price(terms.value, currency: terms.currency, main: primary, isEstimated: terms.estimated)
         let day = SubscriptionWords.shortDay(due)
+        // Of each, how much more: which one it was is asked first, and it is said before touching it.
+        let changes = likely.map { payment in
+            charge.flatMap { SubscriptionCharges.priceChange(of: $0, paidBy: payment, in: one, among: ledger.charges) }
+        }
         return Form {
             Section {
                 SubscriptionHead(name: one.name, icon: one.icon, color: Theme.categories[min(max(one.color, 0), Theme.categories.count - 1)],
@@ -464,7 +576,9 @@ struct ChargeCheckView: View {
             if !likely.isEmpty {
                 Section {
                     ForEach(likely, id: \.index) { payment in
-                        Button { join(payment) } label: { candidate(ledger.rows[payment.index], payment) }
+                        Button { pick(payment, one, charge, ledger) } label: {
+                            candidate(ledger.rows[payment.index], payment, change: likely.firstIndex(of: payment).flatMap { changes[$0] })
+                        }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("candidato-\(payment.index)")
                             .evenRow()
@@ -484,20 +598,14 @@ struct ChargeCheckView: View {
             // payment made it two (2026-12-24).
             if hasCome, !ledger.isUnread { writing(one, terms, price: price) }
             Section {
-                // Also on its very day: another purchase may have cost the same.
-                if isAwaited, !likely.isEmpty {
-                    Button {
-                        SubscriptionBook.change(id) { one in likely.forEach { one.separate($0, from: due) } }
-                        dismiss()
-                    } label: { LinkActionLabel("Todavía no llega", alignment: .leading) }
+                // Also on its very day: another purchase may have cost the same. And past it, if none came for what it costs.
+                if !likely.isEmpty, isAwaited || changes.allSatisfy({ $0 != nil }) {
+                    Button { reject(likely) } label: { LinkActionLabel("Todavía no llega", alignment: .leading) }
                         .buttonStyle(.borderless)
                         .accessibilityIdentifier("todavia-no-llega")
                         .evenRow()
                 }
-                Button {
-                    SubscriptionBook.change(id) { $0.skip(due) }
-                    dismiss()
-                } label: { LinkActionLabel("Esta vez no se cobró", alignment: .leading) }
+                Button(action: skip) { LinkActionLabel("Esta vez no se cobró", alignment: .leading) }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("no-se-cobro")
                     .evenRow()
@@ -534,27 +642,48 @@ struct ChargeCheckView: View {
         .listRowBackground(Theme.surface)
     }
 
-    private func candidate(_ row: Expense, _ payment: SubscriptionPayment) -> some View {
+    /// `isAnswer`: touching it says it is this one. If not, it is only shown, over its answers.
+    private func candidate(_ row: Expense, _ payment: SubscriptionPayment, change: PriceChange? = nil, isAnswer: Bool = true) -> some View {
         let category = row.category ?? ""
         let colors = CatalogColors.current
         let custom = UserCatalog.decode(UserDefaults.standard.string(forKey: UserCatalog.categoriesKey) ?? "")
         return ExpenseRowLayout(name: row.shownName, tile: CategoryIconTile(
             icon: category.isEmpty ? "tag" : CategoryStyle.icon(for: category, custom: custom),
-            color: category.isEmpty ? nil : colors.category(category), background: Theme.raised), amountHasNote: true) {
-            ExpenseMetaText(SubscriptionWords.day(row.date))
+            color: category.isEmpty ? nil : colors.category(category), background: Theme.raised), amountHasNote: isAnswer) {
+            let day = Text(SubscriptionWords.day(row.date))
+            if isAnswer {
+                ExpenseMetaText(parts: [day] + (change.map { [Text(SubscriptionWords.difference($0, main: primary))] } ?? []))
+            } else if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
+                    ExpenseMetaText(day)
+                    ExpenseMetaText("Ya está en tus gastos")
+                }
+            } else {
+                ExpenseMetaText(parts: [day, Text("Ya está en tus gastos")])
+            }
         } amount: {
             // The answer in words, in brass like the other two: a plain row read as a fact (2026-12-24).
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: Theme.Space.xxxs) {
                 Text(SubscriptionWords.price(payment.amount, currency: payment.currency, main: primary))
                     .font(.ticket(.rowAmount))
                     .foregroundStyle(Theme.ink)
-                Text("Es este")
-                    .font(.ticket(.footnoteStrong))
-                    .foregroundStyle(Theme.brass)
+                if isAnswer {
+                    Text("Es este")
+                        .font(.ticket(.footnoteStrong))
+                        .foregroundStyle(Theme.brass)
+                }
             }
             .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Of several, one that came for another amount: how much, before it is joined.
+    private func pick(_ payment: SubscriptionPayment, _ one: Subscription, _ charge: SubscriptionCharge?, _ ledger: SubscriptionLedger) {
+        guard let change = charge.flatMap({ SubscriptionCharges.priceChange(of: $0, paidBy: payment, in: one, among: ledger.charges) }) else {
+            return join(payment)
+        }
+        path = [.price(change)]
     }
 
     private func join(_ payment: SubscriptionPayment) {

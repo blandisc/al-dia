@@ -1181,3 +1181,12 @@ El equipo de producto: «antes aparecía el lugar en donde se hizo el gasto… y
 - **Si a los 8 segundos no llegó una posición precisa, se toma la más reciente que tenga el iPhone,** con un tope de 1 km. Antes, a los 6 segundos, el gasto se quedaba sin lugar.
 - **Los gastos que quedaron sin lugar no se rellenan.**
 - Regla para cualquier permiso, en DESIGN_SYSTEM §5. La cuida `PaymentPlaceTests`.
+
+## 2026-12-31 · Un cobro que llega con otro precio lo dice y pregunta (FS-5A)
+Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente se esperaba otra vez el precio viejo. De dos propuestas, el equipo de producto eligió decirlo al revisar.
+- **El precio nunca cambia solo.** Confirmar el pago y cambiar lo que se espera son dos decisiones: «Sí, y esperar $229 cada mes» o «Sí, pero seguir con $199». Lo cuida `PriceChangeTests`.
+- **El precio nuevo rige desde el día siguiente a ese cobro,** no desde hoy: contestado tarde, los que llegaron entretanto con ese precio ya se reconocen solos.
+- **Solo se dice cuánto cambió cuando se sabe:** no en otra moneda (la app no pide tipos de cambio), ni en uno que cambia cada vez, ni si el precio ya se corrigió a mano o hay un cobro posterior pagado. Con dos pagos posibles, cada uno dice cuánto más y primero se elige cuál.
+- **«Deshacer» deja una marca vacía, no quita la marca:** sin ella, la respuesta regresaba del otro iPhone.
+- **Con la hoja ya cerrada,** el detalle ofrece «Volver a esperar $199» hasta que se paga otro cobro.
+- No cambia lo que se guarda: es la lista de precios que ya existía.

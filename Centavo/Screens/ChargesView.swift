@@ -55,6 +55,8 @@ struct ChargesView: View {
         /// The day it is known by: the one that needs an answer, else the next.
         let day: Date?
         var asks = false
+        /// Its payment came for another amount.
+        var change: PriceChange?
         let ruleText: String
         let icon: String
         let color: Color?
@@ -76,13 +78,15 @@ struct ChargesView: View {
         lists.running = FixedOutlook.items(originals: originals, plans: plans, now: now).map(alone)
         let ledger = SubscriptionLedger.read(subscriptions, primary: primary, in: context)
         // The first charge of each that needs a look: its day is the one to say, not the next one's.
-        let asking = Dictionary(ledger.charges.filter(\.isAsk).map { ($0.subscription, $0.due) }, uniquingKeysWith: min)
+        let asking = Dictionary(ledger.charges.filter(\.isAsk).map { ($0.subscription, $0) }, uniquingKeysWith: { $0.due < $1.due ? $0 : $1 })
         for one in subscriptions {
             if one.isCancelled(now: now) {
                 lists.stopped.append(waiting(one, day: nil, asks: false))
             } else {
-                lists.running.append(waiting(one, day: asking[one.id] ?? ledger.only(one.id).next(of: one)?.date,
-                                             asks: asking[one.id] != nil))
+                let ask = asking[one.id]
+                var row = waiting(one, day: ask?.due ?? ledger.only(one.id).next(of: one)?.date, asks: ask != nil)
+                row.change = ask.flatMap { SubscriptionCharges.priceChange(of: $0, in: one, among: ledger.charges) }
+                lists.running.append(row)
             }
         }
         // What needs an answer leads; then, the first to come; the same day, the dearest first.
@@ -157,6 +161,8 @@ struct ChargesView: View {
     var body: some View {
         let lists = read()
         let offered = suggestions(besides: lists.running.map(\.name))
+        // Said on their own, before the rest and in the order «Hoy» has them (FS-5A).
+        let changed = lists.running.filter { $0.change != nil }.sorted { ($0.day ?? .distantFuture, $0.id) < ($1.day ?? .distantFuture, $1.id) }
         NavigationStack {
             // In two stages: as one chain the compiler took too long to check its types.
             let list = List {
@@ -170,6 +176,8 @@ struct ChargesView: View {
                             .listRowInsets(.vertical, Theme.Space.none)
                     }
                 }
+
+                if !changed.isEmpty { changedSection(changed) }
 
                 if !lists.running.isEmpty {
                     Section {
@@ -186,7 +194,7 @@ struct ChargesView: View {
                 if !quiet.isEmpty { silencedNote(quiet) }
 
                 Section {
-                    ForEach(lists.running) { row in
+                    ForEach(lists.running.filter { $0.change == nil }) { row in
                         Button { open(row) } label: { label(row) }
                             .buttonStyle(.plain)
                             .evenRow()
@@ -252,6 +260,44 @@ struct ChargesView: View {
             .onAppear { _ = try? RecurringExpenses.logDue(in: context) }
             .tracksNoticeAccess($noticeAccess)
         }
+    }
+
+    private func changedSection(_ rows: [Row]) -> some View {
+        Section {
+            ForEach(rows) { row in
+                Button { open(row) } label: { changedLabel(row) }
+                    .buttonStyle(.plain)
+                    .evenRow()
+                    .swipeActions(edge: .trailing) { swipe(row) }
+            }
+        } header: {
+            Text(changedTitle(rows)).ticketCaption()
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    private func changedTitle(_ rows: [Row]) -> String {
+        guard rows.count == 1, let change = rows[0].change else { return String(localized: "Cambiaron de precio") }
+        return change.isRise ? String(localized: "Subió un cobro") : String(localized: "Bajó un cobro")
+    }
+
+    /// What it came to, and how much more: the price it had is said inside.
+    private func changedLabel(_ row: Row) -> some View {
+        ExpenseRowLayout(name: row.name, tile: CategoryIconTile(icon: row.icon, color: row.color, background: Theme.raised),
+                         centersAmount: true) {
+            ExpenseMetaText(row.change.map { SubscriptionWords.came($0, main: primary) } ?? "")
+        } amount: {
+            HStack(spacing: Theme.Space.s) {
+                Text(row.change.map { SubscriptionWords.difference($0, main: primary) } ?? "")
+                    .font(.ticket(.footnoteStrong))
+                    .foregroundStyle(Theme.brass)
+                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                RowChevron()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("renglon-\(row.name)")
     }
 
     /// The yearly ones there already were when the notices came, of which nothing was said. Asked once.

@@ -21,6 +21,8 @@ extension Theme.Size {
     static let openedPointer: CGFloat = 12
     /// Charges listed before «Ver todos».
     static let chargesShown = 5
+    /// Payments under what was answered to a new price: the one that came and the ones it is seen against.
+    static let pricePayments = 3
     /// Scaled. A charge to come on the line of the expense that repeats.
     static let timelineDot: CGFloat = 12
 }

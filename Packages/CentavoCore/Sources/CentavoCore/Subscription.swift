@@ -378,7 +378,7 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         let today = calendar.startOfDay(for: now)
         guard stopped < today else { return }
         for due in dues(in: DateInterval(start: stopped, end: today), calendar: calendar)
-        where marks[Self.dueKey(due.date, calendar: calendar)] == nil {
+        where isUnsaid(due.date, calendar: calendar) {
             skip(due.date, calendar: calendar)
         }
     }

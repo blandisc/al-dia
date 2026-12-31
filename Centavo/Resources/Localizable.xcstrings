@@ -21504,6 +21504,270 @@
           }
         }
       }
+    },
+    "%@ más" : {
+      "comment" : "Cuánto más llegó un cobro de lo que se esperaba: «$30 más» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more"
+          }
+        }
+      }
+    },
+    "%@ menos" : {
+      "comment" : "Cuánto menos llegó un cobro de lo que se esperaba (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ less"
+          }
+        }
+      }
+    },
+    "Llegó de %@" : {
+      "comment" : "El monto con el que llegó un cobro que cambió de precio: «Llegó de $229» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Came in at %@"
+          }
+        }
+      }
+    },
+    "Subió un cobro" : {
+      "comment" : "Encabezado en «Cobros» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A charge went up"
+          }
+        }
+      }
+    },
+    "Bajó un cobro" : {
+      "comment" : "Encabezado en «Cobros» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A charge went down"
+          }
+        }
+      }
+    },
+    "Cambiaron de precio" : {
+      "comment" : "Encabezado en «Cobros», con varios (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prices that changed"
+          }
+        }
+      }
+    },
+    "Subió %@" : {
+      "comment" : "Aviso bajo el calendario; el nombre del cobro (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ went up"
+          }
+        }
+      }
+    },
+    "Bajó %@" : {
+      "comment" : "Aviso bajo el calendario; el nombre del cobro (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ went down"
+          }
+        }
+      }
+    },
+    "Subió este mes" : {
+      "comment" : "Sobre la cifra de cuánto subió un cobro (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up this month"
+          }
+        }
+      }
+    },
+    "Bajó este mes" : {
+      "comment" : "Sobre la cifra de cuánto bajó un cobro (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Down this month"
+          }
+        }
+      }
+    },
+    "Subió esta vez" : {
+      "comment" : "Sobre la cifra de cuánto subió un cobro que no es de cada mes (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up this time"
+          }
+        }
+      }
+    },
+    "Bajó esta vez" : {
+      "comment" : "Sobre la cifra de cuánto bajó un cobro que no es de cada mes (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Down this time"
+          }
+        }
+      }
+    },
+    "De %@ a %@" : {
+      "comment" : "El precio de antes y el que llegó: «De $199 a $229» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "Ya está en tus gastos" : {
+      "comment" : "Junto al día del pago que llegó (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already in your expenses"
+          }
+        }
+      }
+    },
+    "Sí, y esperar %@ %@" : {
+      "comment" : "Botón: fue este pago, y desde ahora se espera ese monto; «$229», «cada mes» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes, and expect %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Sí, pero seguir con %@" : {
+      "comment" : "Botón: fue este pago, y se sigue esperando el monto de antes (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes, but keep expecting %@"
+          }
+        }
+      }
+    },
+    "No es este pago" : {
+      "comment" : "Botón (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It wasn’t this payment"
+          }
+        }
+      }
+    },
+    "¿Qué pasó con el cobro?" : {
+      "comment" : "Título al decir que no fue ese pago (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What happened with the charge?"
+          }
+        }
+      }
+    },
+    "Los %@ siguen en tus gastos, sin juntarse con %@." : {
+      "comment" : "El monto del pago y el nombre del cobro (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %1$@ stays in your expenses, not matched to %2$@."
+          }
+        }
+      }
+    },
+    "Ahora esperas %@ %@" : {
+      "comment" : "Lo que quedó: «$229», «cada mes» (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now you expect %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Sigues esperando %@" : {
+      "comment" : "Lo que quedó: el monto de antes (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You still expect %@"
+          }
+        }
+      }
+    },
+    "Volver a esperar %@" : {
+      "comment" : "Botón en el detalle de un cobro que cambió de precio: el monto de antes (FS-5A)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to expecting %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

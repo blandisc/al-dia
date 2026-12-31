@@ -1018,6 +1018,212 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["revisar-Internet"].waitForNonExistence(timeout: 5), "Sigue preguntando después de juntarlo")
     }
 
+    // MARK: Un cobro que llegó con otro precio (FS-5A, 2026-12-31)
+
+    /// El aviso de «Hoy» que pregunta por un cobro. Con el Duo abierto va arriba de su columna, ya a la vista.
+    @discardableResult
+    private func notice(of name: String, in app: XCUIApplication) -> XCUIElement {
+        let button = app.buttons["revisar-\(name)"]
+        return Self.isOpen ? require(button, "No pregunta por \(name)") : revealOnHome(button, in: app)
+    }
+
+    /// «Ver todos». Con el Duo abierto está en la columna derecha, que se desliza aparte de la otra.
+    private func openCharges(_ app: XCUIApplication) {
+        let button = app.buttons["ver-cobros"]
+        guard Self.isOpen else { return revealOnHome(button, in: app).tap() }
+        require(button, "Falta «Ver todos»")
+        let window = app.windows.firstMatch, column = { window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: $0)) }
+        for _ in 0..<12 where !(button.isHittable && button.frame.maxY < window.frame.maxY - 40) {
+            column(0.75).press(forDuration: 0.05, thenDragTo: column(0.35), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        button.tap()
+    }
+
+    /// «Sí, y esperar», «Deshacer» y «Sí, pero seguir con»: cada una deja lo que dice, y nada cambia antes de contestar.
+    func testUnCobroQueSubioSeConfirmaYSeDeshace() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-sube"])
+        revealOnHome(app.buttons["Calendario"], in: app).tap()
+        let asked = notice(of: "Cine Norte", in: app)
+        XCTAssertTrue(asked.label.contains("$30 más"), asked.label)
+        snap("subio-hoy")
+        openCharges(app)
+        let row = require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros»")
+        XCTAssertTrue(row.label.contains("$30 más") && row.label.contains("$279"), row.label)
+        snap("subio-cobros")
+        row.tap()
+        let head = require(app.descendants(matching: .any)["cuanto-cambio"].firstMatch, "No dice cuánto subió")
+        XCTAssertTrue(head.label.contains("$30") && head.label.contains("De $249 a $279"), head.label)
+        let raise = require(app.buttons["esperar-nuevo"], "Falta «Sí, y esperar»")
+        XCTAssertEqual(raise.label, "Sí, y esperar $279 cada mes")
+        XCTAssertEqual(app.buttons["seguir-igual"].label, "Sí, pero seguir con $249")
+        for button in [raise, app.buttons["seguir-igual"], app.buttons["no-es-este"]] {
+            XCTAssertTrue(meetsTapMinimum(button.frame.height), "\(button.label) mide \(button.frame.height)")
+        }
+        snap("subio-revisar")
+        raise.tap()
+        let outcome = app.descendants(matching: .any)["lo-que-esperas"].firstMatch
+        XCTAssertTrue(require(outcome, "No dice qué quedó").label.contains("Ahora esperas $279 cada mes"), outcome.label)
+        snap("subio-listo")
+        require(app.buttons["deshacer-precio"], "No se puede deshacer").tap()
+        require(app.buttons["seguir-igual"], "«Deshacer» no regresó a la pregunta")
+        XCTAssertTrue(outcome.waitForNonExistence(timeout: 5))
+        app.buttons["seguir-igual"].tap()
+        XCTAssertTrue(require(outcome, "No dice qué quedó").label.contains("Sigues esperando $249"), outcome.label)
+        snap("subio-seguir")
+        app.buttons["hoja-cancelar"].firstMatch.tap()
+        let after = require(app.buttons["renglon-Cine Norte"].firstMatch, "Se fue de «Cobros»")
+        XCTAssertTrue(after.label.contains("$249") && !after.label.contains("más"), after.label)
+        snap("subio-cobros-despues")
+    }
+
+    /// Con la hoja ya cerrada, el detalle deja regresar al precio de antes.
+    func testElPrecioDeAntesRegresaDesdeElDetalle() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-sube"])
+        revealOnHome(app.buttons["Calendario"], in: app).tap()
+        openCharges(app)
+        let row = app.buttons["renglon-Cine Norte"].firstMatch
+        require(row, "No está en «Cobros»").tap()
+        require(app.buttons["esperar-nuevo"], "Falta «Sí, y esperar»").tap()
+        require(app.buttons["deshacer-precio"], "No contestó")
+        app.buttons["hoja-cancelar"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["deshacer-precio"].waitForNonExistence(timeout: 5))
+        for _ in 0..<5 where !row.isHittable { surface(app).swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.label.contains("$279"), row.label)
+        row.tap()
+        let back = require(app.buttons["volver-al-precio"], "El detalle no deja regresar al precio de antes")
+        XCTAssertEqual(back.label, "Volver a esperar $249")
+        snap("subio-detalle")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Lo sigue ofreciendo")
+        snap("subio-detalle-regresado")
+    }
+
+    /// «No es este pago»: las tres salidas de siempre siguen ahí, y el precio no cambia.
+    func testUnCobroQueNoFueEsePagoConservaSusSalidas() {
+        for (answer, name) in [("todavia-no-llega", "todavia"), ("no-se-cobro", "no"), ("anotar-cobro", "anotar")] {
+            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-sube"])
+            revealOnHome(app.buttons["Calendario"], in: app).tap()
+            notice(of: "Cine Norte", in: app).tap()
+            require(app.buttons["no-es-este"], "Falta «No es este pago»").tap()
+            require(app.staticTexts["¿Qué pasó con el cobro?"], "No pregunta qué pasó")
+            XCTAssertEqual(require(app.buttons["anotar-cobro"], "Falta «Anotar $249»").label, "Anotar $249")
+            require(app.buttons["todavia-no-llega"], "Falta «Todavía no llega»")
+            require(app.buttons["no-se-cobro"], "Falta «Esta vez no se cobró»")
+            if name == "todavia" { snap("subio-no-es-este") }
+            app.buttons[answer].tap()
+            XCTAssertTrue(app.buttons[answer].waitForNonExistence(timeout: 5), "No se cerró al contestar (\(name))")
+            let notice = app.buttons["revisar-Cine Norte"]
+            if name == "todavia" {
+                XCTAssertFalse(require(notice, "Dejó de preguntar por un cobro que no ha llegado").label.contains("más"), notice.label)
+            } else {
+                XCTAssertTrue(notice.waitForNonExistence(timeout: 5), "Sigue preguntando (\(name))")
+            }
+            app.terminate()
+        }
+    }
+
+    /// Con dos pagos primero se dice cuál, y «No es este pago» regresa a los dos.
+    func testConDosPagosPrimeroSeEligeCual() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-sube-dos"])
+        revealOnHome(app.buttons["Calendario"], in: app).tap()
+        let asked = notice(of: "Cine Norte", in: app)
+        XCTAssertFalse(asked.label.contains("más"), "Dice cuánto subió sin saber cuál fue: \(asked.label)")
+        asked.tap()
+        let both = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'candidato-'"))
+        require(both.firstMatch, "No ofrece los pagos")
+        XCTAssertEqual(both.count, 2)
+        XCTAssertTrue(both.element(boundBy: 0).label.contains("$30 más") && both.element(boundBy: 1).label.contains("$50 más"),
+                      both.element(boundBy: 0).label)
+        XCTAssertTrue(app.buttons["todavia-no-llega"].exists, "No deja decir que todavía no llega")
+        snap("subio-dos")
+        both.element(boundBy: 0).tap()
+        require(app.buttons["no-es-este"], "No preguntó por el precio").tap()
+        require(both.firstMatch, "«No es este pago» no regresó a los dos")
+        both.element(boundBy: 1).tap()
+        XCTAssertEqual(require(app.buttons["esperar-nuevo"], "No preguntó por el precio").label, "Sí, y esperar $299 cada mes")
+        snap("subio-dos-elegido")
+        app.buttons["esperar-nuevo"].tap()
+        require(app.buttons["deshacer-precio"], "No contestó").tap()
+        XCTAssertEqual(require(app.buttons["esperar-nuevo"], "«Deshacer» no regresó al que se eligió").label, "Sí, y esperar $299 cada mes")
+    }
+
+    /// Para verlo: el que baja, una cantidad enorme y la letra más grande.
+    func testCapturasDeUnCobroQueCambio() {
+        for (extra, name) in [(["-centavo-cobros-baja"], "baja"), (["-centavo-cobros-sube-mucho"], "enorme"),
+                              (["-centavo-cobros-sube", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"], "grande"),
+                              (["-centavo-cobros-sube", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "maxima")] {
+            let app = launch(demo: true, budget: true, extra: ["-centavo-cobros"] + extra)
+            revealOnHome(app.buttons["Calendario"], in: app).tap()
+            notice(of: "Cine Norte", in: app)
+            snap("cambio-\(name)-hoy")
+            openCharges(app)
+            require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros» (\(name))")
+            snap("cambio-\(name)-cobros")
+            app.buttons["renglon-Cine Norte"].firstMatch.tap()
+            require(app.descendants(matching: .any)["cuanto-cambio"].firstMatch, "No dice cuánto cambió (\(name))")
+            snap("cambio-\(name)-revisar")
+            func reach(_ id: String) -> XCUIElement {
+                let button = app.buttons[id]
+                for _ in 0..<8 where !button.isHittable { surface(app).swipeUp(velocity: .slow) }
+                return require(button, "Falta \(id) (\(name))")
+            }
+            reach("no-es-este").tap()
+            require(app.staticTexts["¿Qué pasó con el cobro?"], "No pregunta qué pasó (\(name))")
+            snap("cambio-\(name)-otro")
+            backFromBackup(in: app)
+            let raise = reach("esperar-nuevo")
+            snap("cambio-\(name)-botones")
+            raise.tap()
+            require(app.buttons["deshacer-precio"], "No se puede deshacer (\(name))")
+            snap("cambio-\(name)-listo")
+            app.terminate()
+        }
+    }
+
+    /// Dos que cambian a la vez, uno de ellos anual y de nombre largo.
+    func testVariosCobrosQueCambianALaVez() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-cambian"])
+        revealOnHome(app.buttons["Calendario"], in: app).tap()
+        notice(of: "Gimnasio Roble", in: app)
+        snap("varios-hoy")
+        openCharges(app)
+        let club = require(app.buttons["renglon-Club Deportivo y Cultural del Valle Norte"].firstMatch, "No está el anual")
+        XCTAssertTrue(app.buttons["renglon-Gimnasio Roble"].firstMatch.label.contains("$50 menos"))
+        snap("varios-cobros")
+        club.tap()
+        let raise = require(app.buttons["esperar-nuevo"], "No pregunta por el precio")
+        XCTAssertEqual(raise.label, "Sí, y esperar $5,350.50 cada año")
+        XCTAssertTrue(app.descendants(matching: .any)["cuanto-cambio"].firstMatch.label.contains("Subió esta vez"))
+        snap("varios-revisar")
+        raise.tap()
+        require(app.buttons["deshacer-precio"], "No contestó")
+        snap("varios-listo")
+    }
+
+    func testUnCobroQueSubioEnIngles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-centavo-sin-animaciones", "-centavo-demo",
+                               "-centavo-cobros", "-centavo-cobros-sube", "-monthlyBudget", "8000", "-primaryCurrency", "MXN"]
+        app.launch()
+        require(app.buttons["Calendar"], "No está el calendario en inglés", timeout: 20).tap()
+        notice(of: "Cine Norte", in: app)
+        snap("subio-en-hoy")
+        openCharges(app)
+        require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Charges»")
+        snap("subio-en-cobros")
+        app.buttons["renglon-Cine Norte"].firstMatch.tap()
+        let raise = require(app.buttons["esperar-nuevo"], "Falta el botón")
+        XCTAssertTrue(raise.label.hasPrefix("Yes, and expect") && raise.label.hasSuffix("every month"), raise.label)
+        snap("subio-en-revisar")
+        app.buttons["no-es-este"].tap()
+        require(app.staticTexts["What happened with the charge?"], "No pregunta qué pasó")
+        snap("subio-en-otro")
+        backFromBackup(in: app)
+        require(raise, "No regresó").tap()
+        require(app.buttons["deshacer-precio"], "No se puede deshacer")
+        snap("subio-en-listo")
+    }
+
     func testAgregarVerYCancelarUnaSuscripcion() {
         let app = launch(demo: true, budget: true)
         app.buttons["Calendario"].tap()

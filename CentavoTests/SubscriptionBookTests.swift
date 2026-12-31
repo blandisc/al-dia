@@ -312,6 +312,59 @@ final class SubscriptionBookTests: XCTestCase {
         XCTAssertEqual(MonthCharges.totals(charges.items, main: "MXN").map(\.currency), ["MXN", "USD"])
     }
 
+    // MARK: Un cobro que cambió de precio (FS-5A)
+
+    /// La lista dice cuánto más; juntarlo no cambia el precio, y pedirlo sí, solo para los que siguen.
+    func testARiseIsSaidAndOnlyTheAnswerChangesThePrice() throws {
+        spend(199, "Cine Luna", at(11, 20))
+        spend(229, "CINE LUNA", at(12, 20))
+        try context.save()
+        let one = sub("Cine Luna", 199, day: 20)
+        SubscriptionBook.add(one)
+        func month() throws -> MonthCharges {
+            MonthCharges.make(viewed: at(12, 21), now: at(12, 21), subscriptions: SubscriptionBook.saved, dismissed: [], rows: try rows(),
+                              covering: DateInterval(start: at(10, 1), end: at(12, 31)), originals: [], plans: [], primary: "MXN", catalog: .empty)
+        }
+        let change = try XCTUnwrap(try month().items.first?.priceChange)
+        XCTAssertEqual(SubscriptionWords.difference(change, main: "MXN"), "$30 más")
+        XCTAssertEqual(SubscriptionWords.came(change, main: "MXN"), "Llegó de $229")
+        XCTAssertEqual(SubscriptionWords.changed(change, rule: .monthly, now: at(12, 21)), "Subió este mes")
+        XCTAssertEqual(SubscriptionWords.changed(change, rule: .monthly, now: calendar.date(byAdding: .month, value: 1, to: at(12, 21))!), "Subió esta vez")
+        XCTAssertEqual(SubscriptionWords.changed(change, rule: .months(12), now: at(12, 21)), "Subió esta vez")
+
+        let kept = try XCTUnwrap(SubscriptionBook.accept(change, isNewPrice: false))
+        XCTAssertEqual(SubscriptionBook.saved.first?.current.value, 199)
+        XCTAssertEqual(try month().items.map(\.status), [.paid])
+        SubscriptionBook.takeBack(kept)
+        XCTAssertEqual(try month().items.first?.priceChange, change)
+
+        let raised = try XCTUnwrap(SubscriptionBook.accept(change, isNewPrice: true))
+        XCTAssertEqual(SubscriptionBook.saved.first?.current.value, 229)
+        XCTAssertEqual(SubscriptionBook.saved.first?.nextDue(from: at(12, 21))?.terms.value, 229)
+        XCTAssertEqual(try month().items.map(\.amount), [229])
+        XCTAssertEqual(try rows().count, 2, "Contestar no anota ni borra gastos")
+        SubscriptionBook.takeBack(raised)
+        XCTAssertEqual(SubscriptionBook.saved.first?.terms, one.terms)
+        XCTAssertEqual(try month().items.first?.priceChange, change)
+    }
+
+    /// Lo que ya se gastó no se vuelve a apartar, y lo que falta del mes se aparta con el precio que se pidió.
+    func testTheBudgetSetsApartTheNewPrice() throws {
+        var weekly = sub("Clases", 100, day: 3)
+        weekly.terms[0].rule = RepeatRule.weeks(1).stored
+        (weekly.terms[0].firstDay, weekly.terms[0].fromDay) = (SavedDay(at(12, 7)), SavedDay(at(12, 7)))
+        spend(130, "Clases", at(12, 7))
+        try context.save()
+        SubscriptionBook.add(weekly)
+        let now = at(12, 8)
+        let ledger = SubscriptionLedger.read(SubscriptionBook.saved, primary: "MXN", in: context, now: now)
+        let asked = try XCTUnwrap(ledger.charges.first { $0.isAsk })
+        let change = try XCTUnwrap(SubscriptionCharges.priceChange(of: asked, in: weekly, among: ledger.charges))
+        XCTAssertEqual(try reserved(SubscriptionBook.saved, now: now), 300)
+        XCTAssertNotNil(SubscriptionBook.accept(change, isNewPrice: true))
+        XCTAssertEqual(try reserved(SubscriptionBook.saved, now: now), 390)
+    }
+
     func testAMonthAheadBecomesThisMonthAndNeverGoesPast() {
         XCTAssertEqual(ViewedMonth.offset(2, from: at(11, 30), to: at(12, 1), calendar: calendar), 1)
         XCTAssertEqual(ViewedMonth.offset(1, from: at(10, 30), to: at(12, 1), calendar: calendar), 0)
