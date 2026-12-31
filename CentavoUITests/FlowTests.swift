@@ -1027,8 +1027,9 @@ final class FlowTests: XCTestCase {
         return Self.isOpen ? require(button, "No pregunta por \(name)") : revealOnHome(button, in: app)
     }
 
-    /// «Ver todos». Con el Duo abierto está en la columna derecha, que se desliza aparte de la otra.
-    private func openCharges(_ app: XCUIApplication) {
+    /// «Ver todos» del inicio: solo sale con el calendario, que hay que elegir antes. Con el Duo abierto está en la
+    /// columna derecha, que se desliza aparte de la otra. A «Cobros» por «Más» se entra con `openCharges`.
+    private func openChargesFromCalendar(_ app: XCUIApplication) {
         let button = app.buttons["ver-cobros"]
         guard Self.isOpen else { return revealOnHome(button, in: app).tap() }
         require(button, "Falta «Ver todos»")
@@ -1046,7 +1047,7 @@ final class FlowTests: XCTestCase {
         let asked = notice(of: "Cine Norte", in: app)
         XCTAssertTrue(asked.label.contains("$30 más"), asked.label)
         snap("subio-hoy")
-        openCharges(app)
+        openChargesFromCalendar(app)
         let row = require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros»")
         XCTAssertTrue(row.label.contains("$30 más") && row.label.contains("$279"), row.label)
         // Cine Norte y el internet preguntan: el resumen no puede decir que ya no falta ninguno.
@@ -1084,7 +1085,7 @@ final class FlowTests: XCTestCase {
     func testElPrecioDeAntesRegresaDesdeElDetalle() {
         let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-sube"])
         revealOnHome(app.buttons["Calendario"], in: app).tap()
-        openCharges(app)
+        openChargesFromCalendar(app)
         let row = app.buttons["renglon-Cine Norte"].firstMatch
         require(row, "No está en «Cobros»").tap()
         require(app.buttons["esperar-nuevo"], "Falta «Sí, y esperar»").tap()
@@ -1159,7 +1160,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(asked.label.contains("¿Se cobró Cine Norte?") && asked.label.contains("$249"), asked.label)
         XCTAssertFalse(asked.label.contains("más") || asked.label.contains("Subió") || asked.label.contains("1,250"), asked.label)
         snap("duda-hoy")
-        openCharges(app)
+        openChargesFromCalendar(app)
         let row = require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros»")
         XCTAssertTrue(row.label.contains("$249") && !row.label.contains("más"), row.label)
         snap("duda-cobros")
@@ -1183,7 +1184,7 @@ final class FlowTests: XCTestCase {
             revealOnHome(app.buttons["Calendario"], in: app).tap()
             notice(of: "Cine Norte", in: app)
             snap("cambio-\(name)-hoy")
-            openCharges(app)
+            openChargesFromCalendar(app)
             require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros» (\(name))")
             snap("cambio-\(name)-cobros")
             app.buttons["renglon-Cine Norte"].firstMatch.tap()
@@ -1213,7 +1214,7 @@ final class FlowTests: XCTestCase {
         revealOnHome(app.buttons["Calendario"], in: app).tap()
         notice(of: "Gimnasio Roble", in: app)
         snap("varios-hoy")
-        openCharges(app)
+        openChargesFromCalendar(app)
         let club = require(app.buttons["renglon-Club Deportivo y Cultural del Valle Norte"].firstMatch, "No está el anual")
         XCTAssertTrue(app.buttons["renglon-Gimnasio Roble"].firstMatch.label.contains("$50 menos"))
         snap("varios-cobros")
@@ -1235,7 +1236,7 @@ final class FlowTests: XCTestCase {
         require(app.buttons["Calendar"], "No está el calendario en inglés", timeout: 20).tap()
         notice(of: "Cine Norte", in: app)
         snap("subio-en-hoy")
-        openCharges(app)
+        openChargesFromCalendar(app)
         require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Charges»")
         snap("subio-en-cobros")
         app.buttons["renglon-Cine Norte"].firstMatch.tap()
