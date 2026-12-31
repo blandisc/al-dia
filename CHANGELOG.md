@@ -21,6 +21,7 @@
 - Con el iPhone Duo abierto y Spendiem junto a otra app, «Hoy» ya cabe completo y no queda debajo de los botones.
 - En la mitad izquierda del iPhone Duo, las hojas (Ajustes, Presupuesto, Editar gasto…) ya usan todo su ancho, con el mismo margen a los dos lados.
 - «Quitar presupuesto» ya no queda a medias debajo de «Guardar» en el iPhone Duo.
+- En Ajustes, «Conectar Wallet» mide lo mismo que los demás renglones de su tarjeta.
 - Si iCloud tarda en subir tu respaldo, Spendiem lo dice y puedes volver a intentarlo; antes se quedaba en «Subiendo a iCloud» con el botón apagado.
 - Con letra muy grande, el número de cada paso de Wallet va arriba de su texto y las palabras ya no se parten. En el calendario de ejemplo de la guía, los días que faltan se leen.
 - Un pago con «MN», «M.N.» o «mxn» pegado al importe se anota solo; un aviso de puro saldo no se toma como cargo.

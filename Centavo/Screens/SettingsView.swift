@@ -65,7 +65,6 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    .evenRow()
                     .accessibilityHint("Abre la guía del atajo")
                     .accessibilityIdentifier("ajustes-configurar-atajo")
                     Toggle(isOn: Binding(get: { !ignoresWallet }, set: { ignoresWallet = !$0 })) {

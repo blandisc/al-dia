@@ -36,7 +36,8 @@ final class HalfScreenTests: XCTestCase {
         app.buttons["Boleto"].firstMatch.tap()
         guard env["CENTAVO_SOLO_HOY"] == nil else { return }
         evenSides = side == "izquierda"
-        for name in env["CENTAVO_SOLO_GASTO"] == nil ? ["Presupuesto", "Cobros", "Categorías", "Conectar Wallet", "Ajustes"] : [] {
+        let all = ["Presupuesto", "Cobros", "Categorías", "Conectar Wallet", "Ajustes"]
+        for name in env["CENTAVO_SOLO_GASTO"] == nil ? env["CENTAVO_SOLO"].map({ [$0] }) ?? all : [] {
             app.buttons["Más"].firstMatch.tap()
             guard let item = option(app, name) else { XCTFail("Falta «\(name)»"); continue }
             item.tap()
@@ -48,6 +49,11 @@ final class HalfScreenTests: XCTestCase {
                 XCTAssertLessThan(words, save - 24, "«Quitar presupuesto» queda a medias sobre «Guardar»")
             }
             if name == "Ajustes" {
+                // As tall as the next one in its card: with two lines beside it, it was the only tight one.
+                let wallet = app.cells.containing(.button, identifier: "ajustes-configurar-atajo").firstMatch.frame.height
+                let next = app.cells.containing(.switch, identifier: "ajustes-avisar-wallet").firstMatch.frame.height
+                XCTAssertGreaterThan(wallet, 40)
+                XCTAssertGreaterThanOrEqual(wallet, next - 1, "«Conectar Wallet» es más bajo que su vecino")
                 let backup = app.buttons["ajustes-respaldo"]
                 for _ in 0..<8 where !(backup.exists && backup.isHittable) { app.windows.firstMatch.swipeUp() }
                 check(app, "Ajustes abajo")
@@ -59,6 +65,7 @@ final class HalfScreenTests: XCTestCase {
             }
             close(app)
         }
+        guard env["CENTAVO_SOLO"] == nil else { return }
         app.buttons["Anotar gasto"].firstMatch.tap()
         sleep(2)
         check(app, "Nuevo gasto")
