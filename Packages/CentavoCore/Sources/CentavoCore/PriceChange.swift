@@ -32,7 +32,7 @@ extension SubscriptionCharges {
     /// Farther (up to `reach`), it is asked about without saying that it rose or fell.
     static let sure = 3
     /// How much a price may change, over what it cost: less is not noticed, and more looks like another purchase.
-    static let believable: ClosedRange<Decimal> = Decimal(1) / 100 ... Decimal(1) / 2
+    static let believable: ClosedRange<Decimal> = Decimal(1) / 100 ... Decimal(6) / 10
 
     /// How the price changed, if `charge` was `payment`. `charges`: the ones around it, also those of the others: a shop
     /// may charge several.

@@ -140,9 +140,18 @@ import Testing
         }
     }
 
-    /// Up or down by more than half of what it costs, it looks like something else.
+    /// Prices that do rise so ($99 to $149), said; another purchase and another charge of the shop, only asked about.
+    @Test func aRiseOfHalfAndABitIsSaidAndAnotherPurchaseIsNot() {
+        for (before, paid, isSaid) in [(99, 149, true), (199, 299, true), (139, 219, true), (99, 1_250, false), (129, 17, false)] as [(Decimal, Decimal, Bool)] {
+            let one = cinema(before, first: at(2026, 11, 20)), payment = pay(0, at(2026, 11, 20), paid), charges = all([one], [payment], now: at(2026, 11, 21))
+            #expect(charges.first?.state == .ask([payment]), "\(before) \(paid)")
+            #expect(said(one, in: charges).map(\.difference) == (isSaid ? [paid - before] : []), "\(before) \(paid)")
+        }
+    }
+
+    /// Up or down by more than 60 % of what it costs, it looks like something else.
     @Test func itIsOnlySaidForADifferenceThatAPriceMayHave() {
-        for (amount, isSaid) in [("298.50", true), ("298.51", false), ("99.50", true), ("99.49", false)] {
+        for (amount, isSaid) in [("318.40", true), ("318.41", false), ("79.60", true), ("79.59", false)] {
             #expect((change(cinema(), usual + [pay(2, at(2026, 11, 20), Decimal(string: amount)!)]) != nil) == isSaid, "\(amount)")
         }
     }
