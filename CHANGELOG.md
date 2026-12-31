@@ -17,6 +17,8 @@
 - «Dilo en una frase» ya no está al anotar un gasto. Decirle un gasto a Siri o a Atajos («Anotar en una frase») sigue igual.
 
 ### Fixed
+- Con letra muy grande, el número de cada paso de Wallet va arriba de su texto y las palabras ya no se parten. En el calendario de ejemplo de la guía, los días que faltan se leen.
+- Un pago con «MN», «M.N.» o «mxn» pegado al importe se anota solo; un aviso de puro saldo no se toma como cargo.
 - **El lugar de cada gasto:** si falta el permiso de ubicación, Spendiem lo pide al abrirse y lo dice; «Guardar dónde pagas» ya no se ve encendido sin funcionar. También acepta una ubicación menos exacta en vez de quedarse sin ninguna. Los que ya estaban sin lugar se quedan así: no se inventa ninguno.
 - Al elegir el comercio en «Nuevo gasto», el monto vuelve a verse completo: antes se quedaba a medias o borroso detrás del título.
 - En iPhone chicos, los nombres de las categorías se leen completos sobre el teclado.
