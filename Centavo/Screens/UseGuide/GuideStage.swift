@@ -159,7 +159,9 @@ extension View {
             if visible {
                 RoundedRectangle(cornerRadius: Theme.Radius.control)
                     .strokeBorder(Theme.ink, lineWidth: Theme.Stroke.strong)
-                    .padding(-Theme.Stroke.strong)
+                    // 2 pt of air inside the line for words flush with the control; more would
+                    // reach into the neighbouring option.
+                    .padding(-Theme.Space.xxs)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .transition(.opacity)
