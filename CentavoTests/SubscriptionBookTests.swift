@@ -359,10 +359,28 @@ final class SubscriptionBookTests: XCTestCase {
         let now = at(12, 8)
         let ledger = SubscriptionLedger.read(SubscriptionBook.saved, primary: "MXN", in: context, now: now)
         let asked = try XCTUnwrap(ledger.charges.first { $0.isAsk })
-        let change = try XCTUnwrap(SubscriptionCharges.priceChange(of: asked, in: weekly, among: ledger.charges))
+        let change = try XCTUnwrap(ledger.priceChange(of: asked, in: weekly))
         XCTAssertEqual(try reserved(SubscriptionBook.saved, now: now), 300)
         XCTAssertNotNil(SubscriptionBook.accept(change, isNewPrice: true))
         XCTAssertEqual(try reserved(SubscriptionBook.saved, now: now), 390)
+    }
+
+    /// Dos cobros del mismo comercio y el pago del primero un día tarde: ni «Hoy» ni la hoja, que solo tiene uno, lo dicen del otro.
+    func testThePaymentOfAnotherChargeOfTheShopIsNotSaidAsAChange() throws {
+        spend(140, "Tienda Sol", at(12, 6))
+        try context.save()
+        let small = sub("Tienda Sol", 140, day: 5), big = sub("Tienda Sol", 180, day: 8)
+        let all = [small, big]
+        let month = MonthCharges.make(viewed: at(12, 9), now: at(12, 9), subscriptions: all, dismissed: [], rows: try rows(),
+                                      covering: DateInterval(start: at(10, 1), end: at(12, 31)), originals: [], plans: [], primary: "MXN", catalog: .empty)
+        XCTAssertEqual(month.asks.count, 2)
+        XCTAssertTrue(month.asks.allSatisfy { $0.priceChange == nil })
+        let sheet = SubscriptionLedger.read(all, primary: "MXN", in: context, around: at(12, 8), now: at(12, 9)).only(big.id)
+        let asked = try XCTUnwrap(sheet.charges.last { $0.isAsk })
+        guard case .ask(let likely) = asked.state else { return XCTFail("No pregunta") }
+        XCTAssertEqual(likely.map(\.amount), [140])
+        XCTAssertNil(sheet.priceChange(of: asked, in: big))
+        XCTAssertNil(sheet.priceChange(of: asked, paidBy: likely[0], in: big))
     }
 
     /// «Ya no falta ninguno» junto a un cobro que todavía pregunta se contradecía.

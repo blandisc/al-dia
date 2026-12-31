@@ -28,7 +28,17 @@ public struct PriceAnswer: Hashable, Sendable {
 }
 
 extension SubscriptionCharges {
-    /// How the price changed, if `charge` was `payment`. `charges`: the ones around it.
+    /// How far from its day a payment for another amount is still taken for that charge: what a weekend and a day off delay.
+    /// Farther (up to `reach`), it is asked about without saying that it rose or fell.
+    static let sure = 3
+    /// How much a price may change, over what it cost: less is not noticed, and more looks like another purchase.
+    static let believable: ClosedRange<Decimal> = Decimal(1) / 100 ... Decimal(1) / 2
+
+    /// How the price changed, if `charge` was `payment`. `charges`: the ones around it, also those of the others: a shop
+    /// may charge several.
+    ///
+    /// Only when it really looks like that charge (2026-12-31): near its day, for a price it may have now, and with no
+    /// other charge that explains the payment as well. In doubt, it is only asked whether it was charged.
     ///
     /// `nil` where there is no price to ask about: the same amount, one that changes every time, another currency (the
     /// app knows of no exchange rates), one that is no longer charged, one whose price was already changed since, or
@@ -39,9 +49,19 @@ extension SubscriptionCharges {
         guard case .ask(let likely) = charge.state, likely.contains(payment), charge.subscription == subscription.id,
               !terms.estimated, terms.currency == payment.currency, terms.value > 0, terms.value != payment.amount,
               subscription.untilDay == nil, SavedDay(charge.due, calendar: calendar) >= terms.fromDay,
-              !charges.contains(where: { $0.subscription == subscription.id && $0.isPaid && $0.due > charge.due })
+              !charges.contains(where: { $0.subscription == subscription.id && $0.isPaid && $0.due > charge.due }),
+              days(from: charge.due, to: payment.date, calendar: calendar) <= sure,
+              believable.contains(abs(payment.amount - terms.value) / terms.value),
+              !charges.contains(where: { isExplained(payment, by: $0, asWellAs: charge) })
         else { return nil }
         return PriceChange(subscription: subscription.id, due: charge.due, payment: payment, expected: terms.value)
+    }
+
+    /// Whether the payment may as well be of `other`: it asks about it too, and costs that or closer to it.
+    private static func isExplained(_ payment: SubscriptionPayment, by other: SubscriptionCharge, asWellAs charge: SubscriptionCharge) -> Bool {
+        guard other.subscription != charge.subscription || other.due != charge.due,
+              case .ask(let likely) = other.state, likely.contains(payment), other.currency == payment.currency else { return false }
+        return other.isEstimated || abs(payment.amount - other.amount) <= abs(payment.amount - charge.amount)
     }
 
     /// The same when only one payment may be it: with two, first it has to be said which.

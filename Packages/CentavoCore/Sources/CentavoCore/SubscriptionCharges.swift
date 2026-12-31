@@ -147,10 +147,17 @@ public enum SubscriptionCharges {
             dues[index].state = .paid(payment)
         }
         let today = calendar.startOfDay(for: now)
+        // Halfway between two charges of one, both asked about the same payment: only the first does, it may have come
+        // late (2026-12-31). How far from its day each one asked about was.
+        var asked: [UUID: [Int: Int]] = [:]
+        func isAsked(_ payment: SubscriptionPayment, before due: Due) -> Bool {
+            guard let before = asked[due.subscription.id]?[payment.index] else { return false }
+            return before <= days(from: due.date, to: payment.date, calendar: calendar)
+        }
         return dues.map { due in
             let state = due.state ?? {
                 let likely = likely(for: due.subscription, due.date, due.terms, calendar: calendar,
-                                    among: charges.filter { !used.contains($0.index) && !rejected(due, $0) })
+                                    among: charges.filter { !used.contains($0.index) && !rejected(due, $0) && !isAsked($0, before: due) })
                 if due.date < today { return .ask(likely) }
                 // Not past its day yet: only one that carries its name, or that very day its amount
                 // under another one. Not asked, it was spent and set apart at once until tomorrow.
@@ -159,6 +166,9 @@ public enum SubscriptionCharges {
                 }
                 return early.isEmpty ? .next : .ask(early)
             }()
+            if case .ask(let likely) = state {
+                for payment in likely { asked[due.subscription.id, default: [:]][payment.index] = days(from: due.date, to: payment.date, calendar: calendar) }
+            }
             var amount = due.terms.value
             var paid = false
             var paidCurrency: String?
@@ -179,10 +189,7 @@ public enum SubscriptionCharges {
     private static func likely(for subscription: Subscription, _ due: Date, _ terms: Subscription.Terms,
                                calendar: Calendar, among payments: [SubscriptionPayment]) -> [SubscriptionPayment] {
         let span = span(of: terms.repeatRule)
-        func distance(_ payment: SubscriptionPayment) -> Int {
-            let from = calendar.startOfDay(for: due), to = calendar.startOfDay(for: payment.date)
-            return abs(calendar.dateComponents([.day], from: from, to: to).day ?? .max)
-        }
+        func distance(_ payment: SubscriptionPayment) -> Int { days(from: due, to: payment.date, calendar: calendar) }
         let near = payments.filter { payment in
             guard distance(payment) <= span else { return false }
             if subscription.recognizes(payment.merchant) { return true }
@@ -194,6 +201,11 @@ public enum SubscriptionCharges {
             return (named + priced, distance(payment), payment.date)
         }
         return near.sorted { rank($0) < rank($1) }
+    }
+
+    /// How many days apart, before or after.
+    static func days(from: Date, to: Date, calendar: Calendar) -> Int {
+        abs(calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? .max)
     }
 
     /// How many days from its day a payment of this rule may be: half of what goes from one charge

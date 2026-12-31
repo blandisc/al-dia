@@ -94,6 +94,90 @@ import Testing
         #expect(change(cinema(), payments, now: at(2026, 12, 21)) == nil)
     }
 
+    // MARK: Only when it really looks like that charge (2026-12-31)
+
+    /// Everything the app asks about, with several charges at once.
+    private func all(_ list: [Subscription], _ payments: [SubscriptionPayment], now: Date) -> [SubscriptionCharge] {
+        SubscriptionCharges.resolve(list, payments: payments, covering: DateInterval(start: at(2025, 1, 1), end: at(2028, 12, 31)),
+                                    in: DateInterval(start: at(2026, 11, 1), end: at(2026, 12, 31)), now: now, calendar: Self.calendar)
+    }
+
+    private func said(_ one: Subscription, in charges: [SubscriptionCharge]) -> [PriceChange] {
+        charges.filter { $0.subscription == one.id }.compactMap { SubscriptionCharges.priceChange(of: $0, in: one, among: charges, calendar: Self.calendar) }
+    }
+
+    /// $99 on the 20th, and a purchase of $1,250 at that same shop on the 12th: it said «Subió, $1,151 más».
+    @Test func aPurchaseAtTheSameShopIsNotARise() {
+        let one = cinema(99, first: at(2026, 11, 20)), bought = pay(0, at(2026, 11, 12), 1_250)
+        for now in [at(2026, 11, 13), at(2026, 11, 21)] {
+            let charges = all([one], [bought], now: now)
+            #expect(charges.first?.state == .ask([bought]), "It is still asked about")
+            #expect(said(one, in: charges).isEmpty)
+        }
+    }
+
+    /// Two charges of one shop, $17 on the 5th and $129 on the 8th. The first came a day late: the second said «Bajó, $112 menos».
+    @Test func theLatePaymentOfAnotherChargeIsNotAFall() {
+        let small = cinema(17, first: at(2026, 11, 5)), big = cinema(129, first: at(2026, 11, 8)), late = pay(0, at(2026, 11, 6), 17)
+        for now in [at(2026, 11, 6, hour: 20), at(2026, 11, 9)] {
+            let charges = all([small, big], [late], now: now)
+            #expect(said(small, in: charges).isEmpty && said(big, in: charges).isEmpty)
+        }
+    }
+
+    /// The same with alike prices: what one of them costs is not a rise of the other. Its real one still is.
+    @Test func whatAnotherChargeOfTheShopCostsIsNotARise() {
+        let one = cinema(129, first: at(2026, 11, 8)), other = cinema(149, first: at(2026, 11, 9))
+        let charges = all([one, other], [pay(0, at(2026, 11, 10), 149)], now: at(2026, 11, 11))
+        #expect(said(one, in: charges).isEmpty && said(other, in: charges).isEmpty)
+        let risen = all([one, cinema(17, first: at(2026, 11, 7))], [pay(0, at(2026, 11, 8), 139)], now: at(2026, 11, 11))
+        #expect(said(one, in: risen).map(\.difference) == [10])
+    }
+
+    @Test func itIsOnlySaidNearItsDay() {
+        for (day, isSaid) in [(16, false), (17, true), (23, true), (24, false)] {
+            #expect((change(cinema(), usual + [pay(2, at(2026, 11, day), 229)], now: at(2026, 11, 26)) != nil) == isSaid, "\(day)")
+        }
+    }
+
+    /// Up or down by more than half of what it costs, it looks like something else.
+    @Test func itIsOnlySaidForADifferenceThatAPriceMayHave() {
+        for (amount, isSaid) in [("298.50", true), ("298.51", false), ("99.50", true), ("99.49", false)] {
+            #expect((change(cinema(), usual + [pay(2, at(2026, 11, 20), Decimal(string: amount)!)]) != nil) == isSaid, "\(amount)")
+        }
+    }
+
+    /// A cent is not a rise. From one of each hundred on, it is.
+    @Test func aDifferenceNobodyWouldNoticeIsNotSaid() {
+        for (amount, isSaid) in [("199.01", false), ("198.99", false), ("200", false), ("200.99", true), ("197.01", true)] {
+            #expect((change(cinema(), usual + [pay(2, at(2026, 11, 20), Decimal(string: amount)!)]) != nil) == isSaid, "\(amount)")
+        }
+        #expect(charges(cinema(), usual + [pay(2, at(2026, 11, 20), Decimal(string: "199.01")!)]).first { $0.due == at(2026, 11, 20) }?.isAsk == true)
+    }
+
+    /// Every two weeks, with a payment right between two of them: both asked about it.
+    @Test func aPaymentHalfwayIsAskedAboutOnce() {
+        let one = cinema(rule: .weeks(2), first: at(2026, 11, 2)), between = pay(0, at(2026, 11, 9), 229)
+        for now in [at(2026, 11, 9, hour: 20), at(2026, 11, 17)] {
+            let charges = all([one], [between], now: now)
+            #expect(charges.filter { $0.state == .ask([between]) }.map(\.due) == [at(2026, 11, 2)])
+            #expect(said(one, in: charges).isEmpty)
+            // One payment is the money of one charge: the other is still to leave.
+            #expect(charges.prefix(2).map(\.isPending) == [false, true])
+        }
+        // It wasn't that one: the next may still be it.
+        var separated = one
+        separated.separate(between, from: at(2026, 11, 2), calendar: Self.calendar)
+        #expect(all([separated], [between], now: at(2026, 11, 9, hour: 20)).filter { $0.state == .ask([between]) }.map(\.due) == [at(2026, 11, 16)])
+    }
+
+    /// Money back and a free trial are no fall.
+    @Test func aRefundAndAFreeTrialAreNotAFall() {
+        #expect(change(cinema(), usual + [pay(2, at(2026, 11, 20), -199)]) == nil)
+        #expect(change(cinema(), usual + [pay(2, at(2026, 11, 20), 0)]) == nil)
+        #expect(change(cinema(0), [pay(0, at(2026, 11, 20), 199)]) == nil)
+    }
+
     // MARK: What is answered
 
     @Test func theNewPriceIsForTheOnesToCome() throws {

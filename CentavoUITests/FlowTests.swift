@@ -1151,6 +1151,29 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(require(app.buttons["esperar-nuevo"], "«Deshacer» no regresó al que se eligió").label, "Sí, y esperar $299 cada mes")
     }
 
+    /// Una compra más cara en el mismo comercio, días antes, no es un aumento: solo pregunta si se cobró, y juntarla no cambia el precio.
+    func testUnaCompraEnElMismoComercioNoSeDiceComoAumento() {
+        let app = launch(demo: true, budget: true, extra: ["-centavo-cobros", "-centavo-cobros-duda"])
+        revealOnHome(app.buttons["Calendario"], in: app).tap()
+        let asked = notice(of: "Cine Norte", in: app)
+        XCTAssertTrue(asked.label.contains("¿Se cobró Cine Norte?") && asked.label.contains("$249"), asked.label)
+        XCTAssertFalse(asked.label.contains("más") || asked.label.contains("Subió") || asked.label.contains("1,250"), asked.label)
+        snap("duda-hoy")
+        openCharges(app)
+        let row = require(app.buttons["renglon-Cine Norte"].firstMatch, "No está en «Cobros»")
+        XCTAssertTrue(row.label.contains("$249") && !row.label.contains("más"), row.label)
+        snap("duda-cobros")
+        row.tap()
+        let bought = require(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'candidato-'")).firstMatch, "No pregunta por el pago")
+        XCTAssertFalse(bought.label.contains("más"), bought.label)
+        XCTAssertFalse(app.buttons["esperar-nuevo"].exists, "Propone esperar lo que costó una compra")
+        require(app.buttons["anotar-cobro"], "Falta «Anotar $249»")
+        snap("duda-revisar")
+        require(app.buttons["todavia-no-llega"], "Falta «Todavía no llega»").tap()
+        XCTAssertTrue(app.buttons["todavia-no-llega"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(require(row, "Se fue de «Cobros»").label.contains("$249"), row.label)
+    }
+
     /// Para verlo: el que baja, una cantidad enorme y la letra más grande.
     func testCapturasDeUnCobroQueCambio() {
         for (extra, name) in [(["-centavo-cobros-baja"], "baja"), (["-centavo-cobros-sube-mucho"], "enorme"),

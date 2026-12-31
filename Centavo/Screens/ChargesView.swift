@@ -85,7 +85,7 @@ struct ChargesView: View {
             } else {
                 let ask = asking[one.id]
                 var row = waiting(one, day: ask?.due ?? ledger.only(one.id).next(of: one)?.date, asks: ask != nil)
-                row.change = ask.flatMap { SubscriptionCharges.priceChange(of: $0, in: one, among: ledger.charges) }
+                row.change = ask.flatMap { ledger.priceChange(of: $0, in: one) }
                 lists.running.append(row)
             }
         }

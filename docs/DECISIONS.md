@@ -1187,6 +1187,8 @@ Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente
 - **El precio nunca cambia solo.** Confirmar el pago y cambiar lo que se espera son dos decisiones: «Sí, y esperar $229 cada mes» o «Sí, pero seguir con $199». Lo cuida `PriceChangeTests`.
 - **El precio nuevo rige desde el día siguiente a ese cobro,** no desde hoy: contestado tarde, los que llegaron entretanto con ese precio ya se reconocen solos.
 - **Solo se dice cuánto cambió cuando se sabe:** no en otra moneda (la app no pide tipos de cambio), ni en uno que cambia cada vez, ni si el precio ya se corrigió a mano o hay un cobro posterior pagado. Con dos pagos posibles, cada uno dice cuánto más y primero se elige cuál.
+- **«Subió» o «Bajó» solo si de verdad parece ese mismo cobro:** su pago llegó a no más de 3 días de su fecha, cambió entre 1 % y la mitad de lo que costaba, y ningún otro cobro lo explica igual o mejor. En la duda se pregunta «¿Se cobró?», como antes, sin decir cuánto cambió ni proponer ese precio. Una compra de $1,250 en el comercio de un cobro de $99 se decía «Subió»; el pago atrasado de otro cobro del mismo comercio, «Bajó». Es una proporción para que valga en cualquier moneda.
+- **Un pago justo a la mitad entre dos cobros** del que se repite cada dos semanas se pregunta una sola vez, en el primero; si se contesta que no es ese, lo pregunta el siguiente, que mientras se sigue apartando.
 - **«Deshacer» deja una marca vacía, no quita la marca:** sin ella, la respuesta regresaba del otro iPhone.
 - **Con la hoja ya cerrada,** el detalle ofrece «Volver a esperar $199» hasta que se paga otro cobro.
 - No cambia lo que se guarda: es la lista de precios que ya existía.

@@ -354,6 +354,8 @@ enum DemoData {
         let arguments = ProcessInfo.processInfo.arguments
         let several = arguments.contains("-centavo-cobros-cambian"), yearlyName = "Club Deportivo y Cultural del Valle Norte"
         if several { all.append((yearlyName, "figure.run", 3, 12, 4_800, "MXN", 12, false)) }
+        // An enormous one, to see it: the price before has to be so too, or it would be another purchase.
+        if arguments.contains("-centavo-cobros-sube-mucho"), let place = all.firstIndex(where: { $0.0 == "Cine Norte" }) { all[place].4 = 987_654.32 }
         let list = all.compactMap { name, icon, color, day, amount, currency, every, estimated -> Subscription? in
             // The yearly one of `-cambian`, of this very month.
             let start = name == yearlyName ? 0 : 2
@@ -370,7 +372,7 @@ enum DemoData {
                                              rule: .months(every), first: first, day: day))
         }
         // `-centavo-cobros-sube`, `-baja`, `-sube-mucho`: «Cine Norte» came this month for another amount. `-sube-dos`: twice,
-        // each for another amount. `-cambian`: a yearly one with a long name rose, and the gym fell.
+        // each for another amount. `-duda`: it didn't come, and a week before something dearer was bought there. `-cambian`: a yearly one with a long name rose, and the gym fell.
         let other: Decimal? = arguments.contains("-centavo-cobros-sube-mucho") ? 1_234_567.89 : arguments.contains("-centavo-cobros-baja") ? 219
             : arguments.contains("-centavo-cobros-sube") || arguments.contains("-centavo-cobros-sube-dos") ? 279 : nil
         if let other, let day = at(12, 9, 0),
@@ -379,6 +381,10 @@ enum DemoData {
             if arguments.contains("-centavo-cobros-sube-dos"), let late = at(14, 9, 0) {
                 context.insert(Expense(amount: 299, currencyMarker: "$", merchant: "Cine Norte", card: "Banco azul", date: late, category: "Salidas"))
             }
+        }
+        if arguments.contains("-centavo-cobros-duda"), let day = at(12, 9, 0), let before = at(4, 9, 0),
+           let paid = try? context.fetch(FetchDescriptor<Expense>()).first(where: { $0.merchant == "Cine Norte" && $0.date == day }) {
+            (paid.amount, paid.date) = (1_250, before)
         }
         if several, let paid = try? context.fetch(FetchDescriptor<Expense>()) {
             paid.first { $0.merchant == yearlyName }?.amount = 5_350.50

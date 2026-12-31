@@ -162,11 +162,32 @@ struct SubscriptionLedger {
     let payments: [SubscriptionPayment]
     /// The expenses couldn't be read: nothing may be taken as missing.
     var isUnread = false
+    /// Also the others', in a ledger of `only` one: what a payment may be depends on all of them.
+    private var everyone: [SubscriptionCharge]?
+
+    init(rows: [Expense], charges: [SubscriptionCharge], payments: [SubscriptionPayment], isUnread: Bool = false,
+         everyone: [SubscriptionCharge]? = nil) {
+        self.rows = rows
+        self.charges = charges
+        self.payments = payments
+        self.isUnread = isUnread
+        self.everyone = everyone
+    }
 
     /// Only one subscription's charges, with the rows they point at.
     func only(_ id: UUID) -> SubscriptionLedger {
         SubscriptionLedger(rows: rows, charges: charges.filter { $0.subscription == id }, payments: payments,
-                           isUnread: isUnread)
+                           isUnread: isUnread, everyone: everyone ?? charges)
+    }
+
+    /// The only payment that `charge` may be came for another amount: how much. In doubt, `nil`.
+    func priceChange(of charge: SubscriptionCharge, in one: Subscription) -> PriceChange? {
+        SubscriptionCharges.priceChange(of: charge, in: one, among: everyone ?? charges)
+    }
+
+    /// The same, of one of its payments.
+    func priceChange(of charge: SubscriptionCharge, paidBy payment: SubscriptionPayment, in one: Subscription) -> PriceChange? {
+        SubscriptionCharges.priceChange(of: charge, paidBy: payment, in: one, among: everyone ?? charges)
     }
 
     /// The first charge from today that isn't already paid. For a ledger of `only` that one.
@@ -461,7 +482,7 @@ struct ChargeCheckView: View {
     var body: some View {
         NavigationStack(path: $path) {
             page { one, ledger in
-                if let change = held ?? charge(in: ledger).flatMap({ SubscriptionCharges.priceChange(of: $0, in: one, among: ledger.charges) }) {
+                if let change = held ?? charge(in: ledger).flatMap({ ledger.priceChange(of: $0, in: one) }) {
                     pricePage(change, one, ledger) { path.append(.other(change)) }
                 } else {
                     form(one, ledger)
@@ -565,8 +586,10 @@ struct ChargeCheckView: View {
         let day = SubscriptionWords.shortDay(due)
         // Of each, how much more: which one it was is asked first, and it is said before touching it.
         let changes = likely.map { payment in
-            charge.flatMap { SubscriptionCharges.priceChange(of: $0, paidBy: payment, in: one, among: ledger.charges) }
+            charge.flatMap { ledger.priceChange(of: $0, paidBy: payment, in: one) }
         }
+        // None came for what it costs: the one of this charge may still be on its way.
+        let isOther = !terms.estimated && likely.allSatisfy { $0.currency == terms.currency && $0.amount != terms.value }
         return Form {
             Section {
                 SubscriptionHead(name: one.name, icon: one.icon, color: Theme.categories[min(max(one.color, 0), Theme.categories.count - 1)],
@@ -599,7 +622,7 @@ struct ChargeCheckView: View {
             if hasCome, !ledger.isUnread { writing(one, terms, price: price) }
             Section {
                 // Also on its very day: another purchase may have cost the same. And past it, if none came for what it costs.
-                if !likely.isEmpty, isAwaited || changes.allSatisfy({ $0 != nil }) {
+                if !likely.isEmpty, isAwaited || isOther {
                     Button { reject(likely) } label: { LinkActionLabel("Todavía no llega", alignment: .leading) }
                         .buttonStyle(.borderless)
                         .accessibilityIdentifier("todavia-no-llega")
@@ -680,7 +703,7 @@ struct ChargeCheckView: View {
 
     /// Of several, one that came for another amount: how much, before it is joined.
     private func pick(_ payment: SubscriptionPayment, _ one: Subscription, _ charge: SubscriptionCharge?, _ ledger: SubscriptionLedger) {
-        guard let change = charge.flatMap({ SubscriptionCharges.priceChange(of: $0, paidBy: payment, in: one, among: ledger.charges) }) else {
+        guard let change = charge.flatMap({ ledger.priceChange(of: $0, paidBy: payment, in: one) }) else {
             return join(payment)
         }
         path = [.price(change)]
