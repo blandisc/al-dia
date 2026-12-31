@@ -6,6 +6,11 @@ import XCTest
 /// Nothing goes out without its news, half written, or leading nowhere (2026-12-25).
 @MainActor
 final class NewsTests: XCTestCase {
+    /// iOS draws a sheet that doesn't fill the screen at 96 %: its buttons still measure 44 there.
+    func testShortSheetButtonsStillMeasure44Drawn() {
+        XCTAssertGreaterThanOrEqual(Theme.Size.sheetTapTarget * 0.96, Theme.Size.tapTarget)
+    }
+
     private var defaults: UserDefaults!
     private let suite = "pruebas-de-novedades"
     private var place: () -> ModelContext? = { nil }
