@@ -6,10 +6,23 @@ struct SheetTitle: ViewModifier {
     let shown: String
     /// What the system keeps at the left of the page and the page takes back.
     @State private var strip: CGFloat = Theme.Space.none
+    @State private var pageWidth: CGFloat = Theme.Space.none
+    @State private var titleWidth: CGFloat = Theme.Space.none
+
+    /// The bar centers the title in what the strip leaves: the sheet's middle is half a strip away. One too
+    /// long to stand in the middle beside a button (the largest type) the bar moves by itself, and stays there.
+    private var shift: CGFloat {
+        titleWidth <= pageWidth - strip - 2 * Theme.Size.barButtonRoom ? -strip / 2 : Theme.Space.none
+    }
 
     func body(content: Content) -> some View {
         content
             .background { SheetSides { strip = $0 } }
+            .background {
+                Color.clear
+                    .ignoresSafeArea()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            }
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text(shown)
@@ -17,8 +30,8 @@ struct SheetTitle: ViewModifier {
                         .tracking(Theme.Tracking.title)
                         .textCase(.uppercase)
                         .accessibilityAddTraits(.isHeader)
-                        // The bar centers it in what the strip leaves; the sheet's middle is half a strip away.
-                        .offset(x: -strip / 2)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                        .offset(x: shift)
                 }
             }
     }
@@ -31,6 +44,7 @@ struct SheetTitle: ViewModifier {
 ///
 /// In UIKit because it reaches everything on the page at once, the bar at the bottom included.
 private struct SheetSides: UIViewControllerRepresentable {
+    /// The strip the page took back, zero when there is none.
     let onChange: (CGFloat) -> Void
 
     func makeUIViewController(context: Context) -> Reader { Reader(onChange: onChange) }

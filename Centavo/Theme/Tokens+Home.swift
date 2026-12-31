@@ -17,6 +17,10 @@ extension Theme.Size {
     /// A sheet shorter than this (the iPhone Duo's, closed or lying open, the iPhone SE's, the
     /// 13 mini's and the Pro's) has little room over its keyboard.
     static let shortSheetHeight: CGFloat = 780
+    /// The shortest: the iPhone Duo's, closed or beside another app, and the iPhone SE's.
+    static let tightSheetHeight: CGFloat = 700
+    /// A word in a sheet's bar («Listo»), with its air: what its title keeps free at each side.
+    static let barButtonRoom: CGFloat = 100
     /// A page of the welcome with less than this in sight is the closed iPhone Duo's.
     static let shortWelcome: CGFloat = 430
     /// Scrolled this far, the ticket's head is gone and the bar says which month it is (M1).

@@ -11,6 +11,8 @@ struct AllowanceExplainer: View {
     let currency: String
     /// The month measured against the amount typed; `nil` until there is one.
     let pace: BudgetPace?
+    /// Less air around it, on the shortest sheets.
+    var isTight = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// From the start: drawn done, it rewound as the sheet came up (2026-12-23).
@@ -49,7 +51,7 @@ struct AllowanceExplainer: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, Theme.Space.xs)
+        .padding(.vertical, isTight ? Theme.Space.xxs : Theme.Space.xs)
         .contentShape(Rectangle())
         .onTapGesture { replays += 1 }
         .accessibilityElement(children: .ignore)

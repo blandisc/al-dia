@@ -38,11 +38,15 @@ final class HalfScreenTests: XCTestCase {
         evenSides = side == "izquierda"
         for name in env["CENTAVO_SOLO_GASTO"] == nil ? ["Presupuesto", "Cobros", "Categorías", "Conectar Wallet", "Ajustes"] : [] {
             app.buttons["Más"].firstMatch.tap()
-            let item = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.last
-            guard let item, item.waitForExistence(timeout: 5) else { XCTFail("Falta «\(name)»"); continue }
+            guard let item = option(app, name) else { XCTFail("Falta «\(name)»"); continue }
             item.tap()
             sleep(2)
             check(app, name)
+            if name == "Presupuesto", env["CENTAVO_LETRA"] == nil {
+                // Its words clear of the bar and of what fades over it.
+                let words = app.buttons["quitar-presupuesto"].frame.midY + 8, save = app.buttons["hoja-guardar"].frame.minY
+                XCTAssertLessThan(words, save - 24, "«Quitar presupuesto» queda a medias sobre «Guardar»")
+            }
             if name == "Ajustes" {
                 let backup = app.buttons["ajustes-respaldo"]
                 for _ in 0..<8 where !(backup.exists && backup.isHittable) { app.windows.firstMatch.swipeUp() }
@@ -70,13 +74,23 @@ final class HalfScreenTests: XCTestCase {
         // The system's column comes and goes with a sheet open: what the sheet took back, it returns.
         guard side == "izquierda" else { return }
         app.buttons["Más"].firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label == 'Ajustes'")).allElementsBoundByIndex.last?.tap()
+        option(app, "Ajustes")?.tap()
         sleep(2)
-        grow(app)
+        grow(app, isLeft: true)
         check(app, "Ajustes al crecer")
         let cells = app.cells.allElementsBoundByIndex.map(\.frame).filter { $0.width > 200 }
         let sheet = app.navigationBars.firstMatch.frame
         XCTAssertGreaterThan((cells.map(\.minX).min() ?? 0) - sheet.minX, 12, "La hoja se quedó sin margen al crecer")
+    }
+
+    /// One of «Más»: with the largest letters the last ones are under the menu's edge.
+    private func option(_ app: XCUIApplication, _ name: String) -> XCUIElement? {
+        for _ in 0..<5 {
+            sleep(1)
+            if let item = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.last, item.isHittable { return item }
+            place(app, 0.45, 0.6).press(forDuration: 0.05, thenDragTo: place(app, 0.45, 0.35))
+        }
+        return nil
     }
 
     // MARK: Lo que se comprueba
@@ -125,14 +139,18 @@ final class HalfScreenTests: XCTestCase {
         }
         guard let title = find(bar) else { return ["sin título"] }
         var wrong: [String] = []
-        if abs(title.frame.midX - window.midX) > 2 { wrong.append("título en \(title.frame.midX), no en \(window.midX)") }
+        // One too long for the middle, with the largest letters, stands where the bar puts it.
+        if title.frame.width < 177, abs(title.frame.midX - window.midX) > 2 { wrong.append("título en \(title.frame.midX), no en \(window.midX)") }
         let below = all.filter { $0.frame.width > window.width / 2 && $0.frame.width < window.width && $0.frame.minY > bar.frame.minY }
         let cells = below.filter { $0.elementType == .cell }
         // «Conectar Wallet» has no rows: its widest buttons reach both edges.
         let wide = cells.isEmpty ? below.filter { $0.elementType == .button } : cells
-        guard let left = wide.map(\.frame.minX).min(), let right = wide.map(\.frame.maxX).max() else { return wrong + ["sin renglones"] }
-        if abs(left - (window.maxX - right)) > 2 { wrong.append("márgenes \(left) y \(window.maxX - right)") }
-        print("MARGEN \(left) \(window.maxX - right), título \(title.frame.midX) de \(window.midX)")
+        guard !wide.isEmpty else { return wrong + ["sin renglones"] }
+        // Each one, and not the outermost: in «Editar gasto» one alone reached both edges.
+        for frame in wide.map(\.frame) where abs(frame.minX - (window.maxX - frame.maxX)) > 2 {
+            wrong.append("márgenes \(frame.minX) y \(window.maxX - frame.maxX)")
+        }
+        print("MARGEN \(Set(wide.map { "\($0.frame.minX) \(window.maxX - $0.frame.maxX)" }).sorted()), título \(title.frame.midX) de \(window.midX)")
         return wrong
     }
 
@@ -154,11 +172,10 @@ final class HalfScreenTests: XCTestCase {
         let screen = springboard.windows.firstMatch.frame
         guard screen.width > 900, app.windows.firstMatch.frame.width < 500 else { return }
         checkHome(app, "mitad-al-abrir")
-        grow(app)
+        grow(app, isLeft: env["CENTAVO_ESTABA"] != "derecha")
     }
 
-    private func grow(_ app: XCUIApplication) {
-        let isLeft = env["CENTAVO_ESTABA"] != "derecha"
+    private func grow(_ app: XCUIApplication, isLeft: Bool) {
         point(475, 334).press(forDuration: 0.1, thenDragTo: point(isLeft ? 948 : 3, 334), withVelocity: 1200, thenHoldForDuration: 0)
         sleep(4)
         XCTAssertGreaterThan(app.windows.firstMatch.frame.width, 900, "No volvió a ocupar toda la pantalla")

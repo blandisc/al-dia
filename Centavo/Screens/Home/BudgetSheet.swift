@@ -27,6 +27,9 @@ struct BudgetSheet: View {
     @State private var confirmingRemoval = false
     @State private var askingDiscard = false
     @FocusState private var focused: Bool
+    /// Beside another app «Quitar presupuesto» ended half under «Guardar» (2026-12-31): there the
+    /// sections stand closer.
+    @State private var isTight = false
 
     private var amount: Decimal? {
         guard let value = AmountParser.parseTyped(text)?.value, value > 0 else { return nil }
@@ -71,7 +74,8 @@ struct BudgetSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("modo")
-                    AllowanceExplainer(mode: mode, currency: currency, pace: amount.flatMap { pace($0, .carry) })
+                    AllowanceExplainer(mode: mode, currency: currency, pace: amount.flatMap { pace($0, .carry) },
+                                       isTight: isTight)
                 } header: {
                     Text("Lo que no gastas un día").ticketCaption()
                 }
@@ -87,7 +91,7 @@ struct BudgetSheet: View {
                 }
             }
             .ticketForm()
-            .listSectionSpacing(Theme.Space.m)
+            .listSectionSpacing(isTight ? Theme.Space.xs : Theme.Space.m)
             .navigationBarTitleDisplayMode(.inline)
             .ticketBarTitle("Tu presupuesto")
             .toolbar {
@@ -96,6 +100,12 @@ struct BudgetSheet: View {
                 }
             }
             .saveBar(summary, enabled: amount != nil, focused: focused ? .amount : nil, action: save)
+        }
+        // Measured without the keyboard, or it would change as the keyboard comes and goes.
+        .background {
+            Color.clear
+                .onGeometryChange(for: Bool.self) { $0.size.height < Theme.Size.tightSheetHeight } action: { isTight = $0 }
+                .ignoresSafeArea(.keyboard)
         }
         // Taking the budget off empties the boleto and the day's amount: asked first (audit
         // 2026-11-02), like every other delete.
