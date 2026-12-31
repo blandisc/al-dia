@@ -14,6 +14,8 @@ extension XCTestCase {
             let rect = button.frame
             let height = window.frame.height
             if button.isHittable && rect.minY > 45 && rect.maxY < height - 24 { break }
+            // «Pruébalo» is pinned to the foot: once whole and touchable there is nothing to scroll.
+            if identifier == "guia-pruebalo" && button.isHittable && window.frame.contains(rect) { break }
             let down = rect.midY < height / 2
             let from = window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: down ? 0.39 : 0.7))
             let to = window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: down ? 0.7 : 0.39))
