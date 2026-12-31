@@ -56,9 +56,9 @@ public enum CaptureText {
         figure(in: text)?.text ?? text
     }
 
-    /// ISO codes that are also words in a shop's name or a sentence: «ALL», «TOP», «CUP».
+    /// ISO codes that are also words in a shop's name or a sentence: «ALL», «TOP», «CUP», «ron», «ves».
     static let codesThatAreWords: Set<String> = ["ALL", "BAM", "BOB", "CUP", "GEL", "MAD", "MOP", "PEN",
-                                                  "SOS", "TOP", "TRY"]
+                                                  "RON", "RUB", "SOS", "TOP", "TRY", "VES"]
 
     /// Direction marks some languages wrap amounts in. `AmountParser` already skips them.
     private static let invisible = Set("\u{200B}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}")
@@ -77,13 +77,22 @@ public enum CaptureText {
         // `$89.00`, `MX$1,234.50`, `-$230`, `USD 24.99`
         #"[-−–]?(?:[A-Z]{1,2}\$|\b[A-Z]{3}\b|[\#(symbols)])\s?[-−–]?\#(digits)"#,
         // `12,50 €`, `24.99 USD`
-        #"[-−–]?\#(digits)\s?(?:[\#(symbols)]|\b[A-Z]{3}\b)"#,
+        // On the same line: in «Tienda 24\n$120», 24 is the shop's and not an amount.
+        #"[-−–]?\#(digits)[^\S\r\n]?(?:[\#(symbols)]|\b[A-Z]{3}\b)"#,
     ].map { try! NSRegularExpression(pattern: $0) }
 
     /// A symbol (`$`, `MX$`, `€`) or a real ISO code (`USD`). "BBVA" or "Nu" are not.
     static func isCurrency(_ marker: String) -> Bool {
         if marker.contains(where: { symbols.contains($0) }) { return marker.count <= 3 }
         return marker.count == 3 && Locale.commonISOCurrencyCodes.contains(marker)
+    }
+
+    /// What may stick to a figure without breaking it: a code in either case («120MXN»,
+    /// «120mxn»), «pesos», or «moneda nacional» («120MN», «120 M.N.» written together).
+    private static func endsAsCurrency(_ rest: Substring) -> Bool {
+        let word = rest.prefix { $0.isLetter || $0.isNumber }.lowercased()
+        return isCurrency(word.uppercased()) || word == "mn" || word == "pesos"
+            || rest.lowercased().hasPrefix("m.n")
     }
 
     private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
@@ -102,8 +111,7 @@ public enum CaptureText {
                 // Never take a prefix or suffix of a broken number («MXN 3I9», «1O0 USD»).
                 if let next = text[found.upperBound...].first, next.isLetter,
                    text[found].last?.isNumber == true {
-                    let suffix = text[found.upperBound...].prefix { $0.isLetter || $0.isNumber }
-                    guard isCurrency(String(suffix)) else { return nil }
+                    guard endsAsCurrency(text[found.upperBound...]) else { return nil }
                 }
                 if let prior = text[..<found.lowerBound].last, prior.isLetter,
                    text[found].first?.isNumber == true { return nil }

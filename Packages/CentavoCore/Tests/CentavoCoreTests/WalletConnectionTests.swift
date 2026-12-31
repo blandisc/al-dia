@@ -63,6 +63,24 @@ import Testing
         #expect(WalletNotice.parse("BBVA\n\(shop)\nRefund USD 72", subtitle: shop)?.amount.value == -72)
     }
 
+    @Test func aBalanceAloneIsNotTheChargeOfAPricedShop() {
+        #expect(WalletNotice.parse("BBVA\nTodo a $20\nSaldo $300", subtitle: "Todo a $20") == nil)
+        #expect(WalletNotice.parse("BBVA\nTodo a $20\nDisponible $300", subtitle: "Todo a $20") == nil)
+    }
+
+    /// Shapes that were logged on their own before the shortcut review (2026-12-30).
+    @Test(arguments: ["$120.00MN", "$120.00mn", "$120.00M.N.", "$120.00 M.N.", "$120.00mxn",
+                      "Banco azul\nCompra de $120.00MN en Tienda", "Visa •••• 4321\nTienda 24\n$120.00"])
+    func oneChargeIsStillRead(_ text: String) {
+        #expect(WalletNotice.transactionFigure(text)?.amount.value == 120, "\(text)")
+        if text != "$120.00 M.N." { #expect(WalletNotice.parse(text)?.amount.value == 120, "\(text)") }
+    }
+
+    @Test(arguments: ["2x1 en ron", "Si ves 2 películas", "Pass: rub 3 times"])
+    func moreWordsThatAreAlsoCodes(_ text: String) {
+        #expect(!WalletNotice.mentionsMoney(text))
+    }
+
     @Test(arguments: ["$20", "20 USD", "Saldo $20", "Balance USD 20", "Paid $20"])
     func subtitleCannotHideAnotherAmount(_ line: String) {
         #expect(WalletNotice.parse("BBVA\n$79\n\(line)", subtitle: line) == nil)

@@ -54,6 +54,11 @@ public struct WalletNotice: Equatable, Sendable {
         let prices = lines.indices.filter { CaptureText.amount(in: lines[$0])?.currencyMarker != nil }
         guard prices.count == 1, let index = prices.first,
               let (figure, amount) = CaptureText.figure(in: lines[index]) else { return nil }
+        // With a priced shop set aside, a balance left alone is not the charge.
+        if pricedShop != nil {
+            let left = words(TextFold.fold(lines[index]))
+            if ["saldo", "balance", "disponible", "available"].contains(where: { left.contains(words($0)) }) { return nil }
+        }
 
         // Lines that say nothing about the purchase («Wallet», «Ahora», «10:32») go first.
         let clean: (String) -> String? = { line in
