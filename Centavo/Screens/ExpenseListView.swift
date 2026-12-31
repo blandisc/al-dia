@@ -263,6 +263,13 @@ struct ExpenseListView: View {
             let content = Group {
                 if welcomeHides { Theme.background } else { home }
             }
+            // Measured here, inside the bars, and as wide as what is given, never as what it holds: outside,
+            // the column of bars the iPhone Duo stands up beside another app wasn't taken away, and the
+            // list ran off the window and under the buttons (owner, 2026-12-31). The scroll view takes
+            // its content's width, so a width read there stayed at the landscape one.
+            .frame(minWidth: Theme.Space.none, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+            .readsFold($fold)
             // A sheet's keyboard is not this screen's: it shrank the list behind, and iOS put the
             // first expense on top, so closing «Nuevo gasto» left the figure out of sight
             // (2026-12-23). Only the search types here.
@@ -563,11 +570,6 @@ struct ExpenseListView: View {
                 }
             }
         }
-        // Measured on the whole screen, not on the scroll view: the scroll view takes its
-        // content's width, so a width read there stayed at the landscape one. Its size is
-        // already inside the sides kept clear in landscape (the Dynamic Island).
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
-        .readsFold($fold)
     }
 
     /// What the scrolling part asks of the frame: sheets to open, filters to set, an expense to

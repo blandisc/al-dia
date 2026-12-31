@@ -1182,6 +1182,12 @@ El equipo de producto: «antes aparecía el lugar en donde se hizo el gasto… y
 - **Los gastos que quedaron sin lugar no se rellenan.**
 - Regla para cualquier permiso, en DESIGN_SYSTEM §5. La cuida `PaymentPlaceTests`.
 
+## 2026-12-31 · Junto a otra app, nada se corta ni queda bajo los botones
+El dueño abrió Spendiem en la mitad del iPhone Duo: «Hoy» se salía por la derecha y empezaba debajo de los botones.
+- **Causa:** el ancho de la lista se medía fuera de la barra. Junto a otra app, iOS para la barra en una columna a la izquierda y la lista seguía creyendo que tenía toda la ventana (469 en vez de 385).
+- **Regla: el ancho se mide dentro de las barras y es el que da la ventana,** nunca el que pide el contenido. La cuida `HalfScreenTests`, con el Duo abierto en cada mitad.
+- La columna libre a la izquierda de las hojas la reserva iOS para sus botones; no se toca.
+
 ## 2026-12-31 · «Subiendo a iCloud» tiene fin
 El dueño vio la pantalla seis minutos en «Subiendo a iCloud», con el botón apagado.
 - **Pasado un minuto dice que iCloud está tardando,** que ya está guardado en el iPhone, y «Respaldar ahora» se enciende. Sigue preguntando a iCloud; «a salvo» solo cuando de verdad subió. Lo cuida `BackupStandingTests`.

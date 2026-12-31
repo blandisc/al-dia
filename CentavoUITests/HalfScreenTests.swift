@@ -1,0 +1,158 @@
+import XCTest
+
+/// Spendiem beside another app on the open iPhone Duo (2026-12-31): the window halves while the app runs and
+/// the system stands the bars up on one side. Nothing may run off the window or under the buttons.
+/// `TEST_RUNNER_CENTAVO_MITAD`: `izquierda` or `derecha`, on a Duo already open and lying down (`scripts/duopose`,
+/// with Spendiem on the second page of its home screen); `entera`, however it is.
+@MainActor
+final class HalfScreenTests: XCTestCase {
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private let env = ProcessInfo.processInfo.environment
+    private var side: String { env["CENTAVO_MITAD"] ?? "" }
+
+    override func setUp() async throws {
+        continueAfterFailure = true
+        XCUIDevice.shared.appearance = .dark
+        try XCTSkipIf(side.isEmpty, "Se pide con CENTAVO_MITAD")
+    }
+
+    func testNadaSeCortaNiQuedaBajoLosBotones() throws {
+        let app = open()
+        whole(app)
+        if side != "entera" {
+            checkHome(app, "antes")
+            halve()
+            let window = app.windows.firstMatch.frame
+            XCTAssertLessThan(window.width, 500, "No quedó junto a otra app")
+        }
+        checkHome(app, "hoy")
+        app.buttons["Calendario"].firstMatch.tap()
+        checkHome(app, "calendario")
+        app.buttons["Boleto"].firstMatch.tap()
+        guard env["CENTAVO_SOLO_HOY"] == nil else { return }
+        for name in env["CENTAVO_SOLO_GASTO"] == nil ? ["Presupuesto", "Cobros", "Categorías", "Conectar Wallet", "Ajustes"] : [] {
+            app.buttons["Más"].firstMatch.tap()
+            let item = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.last
+            guard let item, item.waitForExistence(timeout: 5) else { XCTFail("Falta «\(name)»"); continue }
+            item.tap()
+            sleep(2)
+            check(app, name)
+            if name == "Ajustes" {
+                let backup = app.buttons["ajustes-respaldo"]
+                for _ in 0..<8 where !(backup.exists && backup.isHittable) { app.windows.firstMatch.swipeUp() }
+                check(app, "Ajustes abajo")
+                backup.tap()
+                sleep(2)
+                check(app, "Respaldo")
+                backFromBackup(in: app)
+                sleep(1)
+            }
+            close(app)
+        }
+        app.buttons["Anotar gasto"].firstMatch.tap()
+        sleep(2)
+        check(app, "Nuevo gasto")
+        close(app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abarrotes'")).firstMatch
+        for _ in 0..<3 where !(row.exists && row.isHittable) { app.windows.firstMatch.swipeUp() }
+        row.tap()
+        sleep(2)
+        check(app, "Gasto")
+        close(app)
+        checkHome(app, "al final")
+    }
+
+    // MARK: Lo que se comprueba
+
+    private func checkHome(_ app: XCUIApplication, _ name: String) {
+        sleep(1)
+        let names = ["Mes anterior", "Mes siguiente", "Más", "Buscar", "Anotar gasto"]
+        check(app, name, bars: names.map { app.buttons[$0].firstMatch }.filter(\.exists).map(\.frame))
+    }
+
+    /// Every text whole inside the window's width, and clear of the buttons at its side.
+    private func check(_ app: XCUIApplication, _ name: String, bars: [CGRect] = []) {
+        photo(name)
+        // On the right half, XCTest tells where the window is, but measures what is in it from its own corner.
+        let window = CGRect(origin: .zero, size: app.windows.firstMatch.frame.size)
+        // Only the ones at a side: under a bar at the bottom the list scrolls.
+        let column = bars.filter { $0.minY > window.minY + 90 && $0.maxY < window.maxY - 100 }
+        guard let screen = try? app.snapshot() else { return XCTFail("Sin pantalla: \(name)") }
+        var wrong: [String] = [], seen = 0
+        func look(_ one: XCUIElementSnapshot) {
+            let frame = one.frame
+            if one.elementType == .staticText, !frame.isEmpty, frame.midY > window.minY, frame.midY < window.maxY {
+                seen += 1
+                if frame.minX < window.minX - 1 || frame.maxX > window.maxX + 1 { wrong.append("se corta \(one.label) \(frame)") }
+                if column.contains(where: { $0.minX < frame.maxX - 1 && frame.minX < $0.maxX - 1 }) { wrong.append("bajo los botones \(one.label) \(frame)") }
+            }
+            one.children.forEach(look)
+        }
+        look(screen)
+        XCTAssertGreaterThan(seen, 0, "Sin textos: \(name)")
+        XCTAssertTrue(wrong.isEmpty, "\(name), ventana \(window): \(wrong.count) — \(wrong.prefix(4).joined(separator: "; "))")
+    }
+
+    private func close(_ app: XCUIApplication) {
+        for name in ["Cancelar", "Cerrar", "Listo"] {
+            let button = app.buttons[name].firstMatch
+            if button.exists, button.isHittable { button.tap(); sleep(1); break }
+        }
+        for _ in 0..<3 where !app.buttons["codigo-del-mes"].firstMatch.isHittable && !app.buttons["Buscar"].firstMatch.isHittable {
+            place(app, 0.6, 0.09).press(forDuration: 0.05, thenDragTo: place(app, 0.6, 0.98), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(1)
+        }
+    }
+
+    // MARK: Junto a otra app
+
+    /// Left in half by the last run: the other app is dragged away, and Spendiem grows while it runs.
+    private func whole(_ app: XCUIApplication) {
+        let screen = springboard.windows.firstMatch.frame
+        guard screen.width > 900, app.windows.firstMatch.frame.width < 500 else { return }
+        checkHome(app, "mitad-al-abrir")
+        let isLeft = env["CENTAVO_ESTABA"] != "derecha"
+        point(475, 334).press(forDuration: 0.1, thenDragTo: point(isLeft ? 948 : 3, 334), withVelocity: 1200, thenHoldForDuration: 0)
+        sleep(4)
+        XCTAssertGreaterThan(app.windows.firstMatch.frame.width, 900, "No volvió a ocupar toda la pantalla")
+    }
+
+    /// From the home screen, as a person does: hold the icon, «Open in Split View», and then the other app.
+    private func halve() {
+        point(475, 667).press(forDuration: 0.05, thenDragTo: point(475, 250), withVelocity: 2500, thenHoldForDuration: 0)
+        sleep(3)
+        let spendiem = point(499, 279), files = point(762, 83)
+        (side == "derecha" ? files : spendiem).press(forDuration: 0.9)
+        let split = springboard.buttons["com.apple.springboardhome.application-shortcut-item.open-in-split"].firstMatch
+        XCTAssertTrue(split.waitForExistence(timeout: 5), "Sin «Open in Split View»")
+        point(split.frame.midX, split.frame.midY).tap()
+        sleep(3)
+        photo("mitad-elige")
+        // What is left of the home screen shows its second page, on the other side.
+        (side == "derecha" ? point(542, 279) : point(785, 83)).tap()
+        sleep(4)
+    }
+
+    /// On the window, not on the app: with the Duo open on its side, XCTest measures the app turned.
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        springboard.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    private func place(_ app: XCUIApplication, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+
+    private func open() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones", "-centavo-demo", "-centavo-cobros"]
+            + (env["CENTAVO_LETRA"] == nil ? [] : ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        app.launch()
+        XCTAssertTrue(app.buttons["Anotar gasto"].waitForExistence(timeout: 20), "La pantalla principal no abrió")
+        return app
+    }
+
+    private func photo(_ name: String) {
+        print("FOTO \(Int(Date().timeIntervalSince1970)) \(name.replacingOccurrences(of: " ", with: "-"))")
+        sleep(2)
+    }
+}

@@ -18,6 +18,7 @@
 - «Dilo en una frase» ya no está al anotar un gasto. Decirle un gasto a Siri o a Atajos («Anotar en una frase») sigue igual.
 
 ### Fixed
+- Con el iPhone Duo abierto y Spendiem junto a otra app, «Hoy» ya cabe completo y no queda debajo de los botones.
 - Si iCloud tarda en subir tu respaldo, Spendiem lo dice y puedes volver a intentarlo; antes se quedaba en «Subiendo a iCloud» con el botón apagado.
 - Con letra muy grande, el número de cada paso de Wallet va arriba de su texto y las palabras ya no se parten. En el calendario de ejemplo de la guía, los días que faltan se leen.
 - Un pago con «MN», «M.N.» o «mxn» pegado al importe se anota solo; un aviso de puro saldo no se toma como cargo.
