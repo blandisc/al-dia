@@ -224,7 +224,9 @@ public struct BudgetPace: Equatable, Sendable {
         if start > 1 {
             // What was left when the day began, the fixed expenses still to come set apart:
             // today is never offered more than that.
-            let left = max(0, budget - (spent - variableToday) - self.reserved)
+            // If the month was already short, a refund fills the gap first.
+            // Never charge an earlier shortfall against today's spending.
+            let left = max(min(0, variableToday), remaining - self.reserved + variableToday)
             held = max(0, throughToday - variableCounted - left)
             throughToday -= held
         }
@@ -238,7 +240,8 @@ public struct BudgetPace: Equatable, Sendable {
             let share = max(0, (budget - (spent - variableToday) - self.reserved) / Decimal(days - day + 1))
             self.dailyBase = share
             self.todayShare = share
-            self.dailyAllowance = fixedTakeAll ? 0 : max(0, Self.whole(share - variableToday))
+            let available = max(0, remaining - self.reserved)
+            self.dailyAllowance = fixedTakeAll ? 0 : max(0, Self.whole(min(available, share - variableToday)))
             return
         }
         self.dailyBase = pool / length
@@ -262,9 +265,11 @@ public struct BudgetPace: Equatable, Sendable {
         /// no days before, to «Por día».
         public let perDay: Decimal
         public let carriedOver: Decimal
-        /// «Ya no queda en el mes»: what those two add up to beyond what is left (`heldBack`).
+        /// «Ya no queda en el mes»: in carry mode, what the daily amount and carryover
+        /// add up to beyond what is left. In spread mode, the part of a refund that
+        /// first covers a shortfall after setting aside the fixed expenses.
         public let heldBack: Decimal
-        /// `.spread`: «Llevas antes de hoy» and «Para hoy», so `forToday − variableToday` is
+        /// `.spread`: «Llevas antes de hoy» and «Para hoy», so `forToday − heldBack − variableToday` is
         /// `dailyAllowance` (unless today went past it: the figure never goes below zero).
         public let spentBeforeToday: Decimal
         public let forToday: Decimal
@@ -280,9 +285,12 @@ public struct BudgetPace: Equatable, Sendable {
         var carried = Decimal(0)
         let held = Self.whole(heldBack, .plain)
         if countedDays > 1 { carried = dailyAllowance + variable + held - perDay } else { perDay = dailyAllowance + variable + held }
-        let forToday = todayShare >= variableToday ? dailyAllowance + variable : Self.whole(todayShare, .plain)
+        // In spread mode a refund may first cover a shortfall. Show that part
+        // separately instead of inventing a negative share for the day.
+        let forToday = todayShare >= variableToday ? max(0, dailyAllowance + variable) : Self.whole(todayShare, .plain)
+        let withheld = mode == .spread ? max(0, forToday - variable - dailyAllowance) : held
         return Sum(budget: budget, spent: spent, remaining: budget - spent, variableToday: variable,
-                   perDay: perDay, carriedOver: carried, heldBack: held,
+                   perDay: perDay, carriedOver: carried, heldBack: withheld,
                    spentBeforeToday: spent - variable, forToday: forToday)
     }
 

@@ -946,8 +946,9 @@ enum DailyBackup {
             do { target = try folder() } catch { throw Failure.noPlaceForCopy }
         }
         let name = BackupRetention.safetyName(for: now)
-        for _ in 0..<safetyAttempts {
-            let payload = try await writeSafetyCopy(in: context, password: password, named: name, into: target, now: now)
+        for attempt in 0..<safetyAttempts {
+            let payload = try await writeSafetyCopy(in: context, password: password, named: name,
+                                                    into: target, now: now, retry: attempt > 0)
             if try expensesMark(in: context) == mark(of: payload) {
                 return SafetyCopy(name: name, folderName: target.lastPathComponent)
             }
@@ -966,25 +967,29 @@ enum DailyBackup {
 
     /// How many expenses and the newest date: what a payment arriving changes.
     struct ExpensesMark: Equatable {
-        var count: Int
-        var newest: Date?
+        // Edits and replacements can leave both unchanged. Count each complete row,
+        // including identical purchases, independently of the fetch order.
+        let rows: [BackupExpense: Int]
+
+        init(_ expenses: [BackupExpense]) {
+            rows = expenses.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        }
     }
 
     static func mark(of payload: BackupPayload) -> ExpensesMark {
-        ExpensesMark(count: payload.expenses.count, newest: payload.expenses.map(\.date).max())
+        ExpensesMark(payload.expenses)
     }
 
     @MainActor
     static func expensesMark(in context: ModelContext) throws -> ExpensesMark {
-        var newest = FetchDescriptor<Expense>(sortBy: [SortDescriptor(\.date, order: .reverse)])
-        newest.fetchLimit = 1
-        return ExpensesMark(count: try context.fetchCount(FetchDescriptor<Expense>()),
-                            newest: try context.fetch(newest).first?.date)
+        // A different context may have committed while the file was being written.
+        let fresh = ModelContext(context.container)
+        return try ExpensesMark(fresh.fetch(FetchDescriptor<Expense>()).map(\.backedUp))
     }
 
     @MainActor
     private static func writeSafetyCopy(in context: ModelContext, password: String, named name: String,
-                                        into target: URL, now: Date) async throws -> BackupPayload {
+                                        into target: URL, now: Date, retry: Bool) async throws -> BackupPayload {
         // A «Mi dinero» that doesn't open can't be copied, but the expenses still can (and its
         // file is set aside, never deleted, if the restore needs a new one).
         let payload = try (try? snapshot(in: context, now: now, drafts: true))
@@ -993,7 +998,7 @@ enum DailyBackup {
             do {
                 // Read back and opened with the password, like every backup: only then it counts.
                 try within(target) { folder in
-                    try writeChecked(payload, password: password, named: name, in: folder)
+                    try writeChecked(payload, password: password, named: name, in: folder, replacing: retry)
                 }
             } catch {
                 throw Failure.copyNotSaved
@@ -1101,7 +1106,7 @@ enum DailyBackup {
     /// the password holding the same counts, counts as written. Every coordination error is
     /// checked (a `nil` error pointer let a write that never ran pass, 2026-11-02).
     private static func writeChecked(_ payload: BackupPayload, password: String, named name: String,
-                                     in folder: URL, sealed: Data? = nil) throws {
+                                     in folder: URL, sealed: Data? = nil, replacing: Bool = true) throws {
         let sealed = try sealed ?? BackupSeal.seal(payload, password: password, rounds: BackupKeyring.rounds(for: password))
         let target = folder.appending(path: name)
 
@@ -1110,6 +1115,12 @@ enum DailyBackup {
         var wrote = false
         NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &coordination) { url in
             do {
+                // Two restores can get the same second, even on different phones.
+                // Only a retry of this copy may replace the file we just wrote.
+                if !replacing {
+                    let names = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path(percentEncoded: false))
+                    guard !names.contains(where: { visibleName($0) == name }) else { throw Failure.copyNotSaved }
+                }
                 try sealed.write(to: url, options: .atomic)
                 wrote = true
             } catch {
@@ -1677,7 +1688,14 @@ enum DailyBackup {
             note.saving = saving
             try RestoreJournal.write(note)
             try RestoreJournal.reached(.beforeSaving)
-            try context.save()
+            if context.hasChanges {
+                try context.save()
+            } else {
+                // No save transaction to look up after a crash. Commit the decision
+                // atomically in the journal before any settings are replaced.
+                note.expensesUnchanged = true
+                try RestoreJournal.write(note)
+            }
         } catch where RestoreJournal.isClosed(error) {
             throw error
         } catch {

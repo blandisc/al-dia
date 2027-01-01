@@ -4,7 +4,21 @@ import Foundation
 /// open (DEBUG builds only): on the first days of a month its sample month would have no days
 /// yet, so the demo lives on the 20th of the current month, with time still running.
 enum AppClock {
-    static var now: Date { Date.now.addingTimeInterval(offset) }
+    static var now: Date {
+        #if DEBUG
+        if let onboardingNoon { return onboardingNoon }
+        #endif
+        return Date.now.addingTimeInterval(offset)
+    }
+
+    #if DEBUG
+    // Onboarding starts empty, after the 09:00 charge even on the first of the month.
+    private static let onboardingNoon: Date? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("-centavo-empty"), arguments.contains("-centavo-mediodia") else { return nil }
+        return Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)
+    }()
+    #endif
 
     /// How far the demo's day is from the real one; 0 outside the demo.
     static let offset: TimeInterval = {
@@ -13,6 +27,11 @@ enum AppClock {
         guard arguments.contains("-centavo-demo") || arguments.contains("-centavo-demo-large") else { return .zero }
         let calendar = Calendar.current
         let real = Date.now
+        // FS-1: the last day, so either budget rule gives exactly what remains.
+        if arguments.contains("-centavo-fs1"),
+           let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 12)) {
+            return day.timeIntervalSince(real)
+        }
         // The pictures of the page and the store: one same day in all of them, whenever they are taken.
         if arguments.contains("-centavo-portada"),
            let cover = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9, minute: 41)) {

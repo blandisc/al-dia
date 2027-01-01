@@ -53,7 +53,11 @@ public enum RecurringSchedule {
     public static func lastCharge(rule: RepeatRule, anchor: Date, day: Int? = nil, through: Date,
                                   calendar: Calendar = .current) -> Date {
         guard through > anchor else { return anchor }
-        return dates(rule: rule, anchor: anchor, day: day, after: anchor, through: through, calendar: calendar).last
+        // dates stops at 120 entries. Even the slowest supported rule has a charge
+        // within 13 months, and that window fits even for a weekly charge.
+        let month = calendar.dateInterval(of: .month, for: through)?.start ?? through
+        let recent = calendar.date(byAdding: .month, value: -13, to: month) ?? anchor
+        return dates(rule: rule, anchor: anchor, day: day, after: max(anchor, recent), through: through, calendar: calendar).last
             ?? anchor
     }
 

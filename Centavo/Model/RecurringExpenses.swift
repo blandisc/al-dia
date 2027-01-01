@@ -136,13 +136,16 @@ enum RecurringExpenses {
         // the charge is gone: the tie is broken by the copy's own id, which travels with it.
         // By its charge and not by its date: iCloud rounds the fraction, and with it each device put them in
         // its own order (2026-12-25, independent review).
-        let ordered = copies.map { (name: name($0, in: same), one: $0) }
-            .sorted { ($0.name, rank($0.one), $0.one.date) < ($1.name, rank($1.one), $1.one.date) }
+        // Read the SwiftData fields once per row, outside the sort comparisons.
+        let ordered = copies.map { (key: (name($0, in: same), rank($0), $0.date), one: $0) }
+            .sorted { $0.key < $1.key }
         // A fixed expense that was stopped («Dejar de repetir») and its copies stand in for
         // nothing: counted as legacy, they made another fixed expense with the same merchant and
         // amount skip its charge of that period for good (2026-11-11).
-        let stopped = FixedCopies.stoppedIDs(copies.map { (fixedID: $0.fixedID, fixedOf: $0.fixedOf) })
-        for (same, copy) in ordered {
+        let stoppedRows = Dictionary(grouping: copies.filter(isStopped), by: { $0.fixedID ?? "" })
+        let stopped = Set(stoppedRows.keys)
+        for (key, copy) in ordered {
+            let same = key.0
             let of: String, original: Expense?, isStopped: Bool
             var isAlone = false
             switch FixedCopies.kind(fixedOf: copy.fixedOf, active: ids, stopped: stopped) {
@@ -153,7 +156,7 @@ enum RecurringExpenses {
             case .stopped:
                 // Two phones wrote the same one down before it was stopped: still one charge.
                 (of, isStopped) = (copy.fixedOf ?? "", true)
-                original = copies.first { $0.fixedID == of && $0.fixedOf == of }
+                original = stoppedRows[of]?.first
                 if copy === original, kept[same] == nil { kept[same] = copy; continue }
             case .of(let id):
                 (of, isStopped) = (id, false)
@@ -344,7 +347,8 @@ enum RecurringExpenses {
         guard one.way == .alone else { return nil }
         let first = SavedDay(original.date, calendar: calendar)
         if first == one.current.firstDay {
-            guard let changed = one.changed, let chosen = one.chosen, changed > chosen else { return nil }
+            // A rename cannot make an old price outrank the corrected row. Only older cards need changed.
+            guard let changed = one.termsChanged ?? one.changed, let chosen = one.chosen, changed > chosen else { return nil }
             if correctedFirst, let edit = AnsweredCharges.originalChange(of: one.id.uuidString, in: answers),
                edit >= changed { return nil }
             return (calendar.startOfDay(for: changed), one.current)

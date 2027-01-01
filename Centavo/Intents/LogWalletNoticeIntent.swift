@@ -59,7 +59,8 @@ struct LogWalletNoticeIntent: AppIntent {
         // A payment that read stays written down outside the store when the store can't take
         // it (2026-11-11): the error goes to Atajos, where nobody sees it in the background.
         func keepUnsaved() {
-            UnreadNotice.noteUnsaved(amount: parsed.amountText, merchant: parsed.merchant, card: parsed.card)
+            UnreadNotice.noteUnsaved(amount: parsed.amountText, merchant: parsed.merchant, card: parsed.card,
+                                     walletAmount: parsed.amount, rawNotice: text)
         }
         guard let container else {
             keepUnsaved()

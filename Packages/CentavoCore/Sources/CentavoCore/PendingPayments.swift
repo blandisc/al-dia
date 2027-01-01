@@ -26,6 +26,41 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
     /// arrived. `date` stays the arrival, which orders the list and ages it out; the sheet
     /// starts on this day. Absent in what earlier versions kept.
     public var spentOn: Date?
+    /// Only when known. Older notices were also used by Siri and must not become Wallet evidence.
+    public var fromWallet: Bool?
+    public var rawNotice: String?
+    /// What the capture read, before any display formatting or later currency change.
+    /// Keep cents as text like BackupExpense. LenientList's JSONSerialization round trip
+    /// can turn a JSON number such as 19.95 into 19.949999999999999.
+    private var capturedNumber: String?
+    public var capturedValue: Decimal? {
+        get { capturedNumber.flatMap(BackupNumber.value) }
+        set { capturedNumber = newValue.map(BackupNumber.text) }
+    }
+    public var capturedCurrency: String?
+    public var category: String?
+    /// A failed CSV save retains the exact row the importer prepared, including «Cuenta».
+    public var imported: BackupExpense?
+    public var importReview: Bool?
+    public var paymentDate: Date { spentOn ?? date }
+
+    /// Never try to extract digits from the description of an unread notification.
+    public func quickAmount(primary: String) -> ParsedAmount? {
+        guard kind == .unsaved, importReview != true else { return nil }
+        let read: ParsedAmount
+        if let imported {
+            guard let value = imported.amountValue else { return nil }
+            read = ParsedAmount(value: value, currencyMarker: imported.currencyMarker)
+        } else if let capturedValue {
+            read = ParsedAmount(value: capturedValue, currencyMarker: capturedCurrency)
+        } else if let amount, let parsed = CaptureText.amount(in: amount) {
+            read = parsed
+        } else { return nil }
+        guard read.value > 0, !read.hasMoreThanCents,
+              let code = CurrencyResolver.isoCode(for: read.currencyMarker, primary: primary),
+              Locale.commonISOCurrencyCodes.contains(code) else { return nil }
+        return ParsedAmount(value: read.value, currencyMarker: code)
+    }
     /// A notice that read as a charge whose amount didn't make it (`unread(always: true)`):
     /// money Wallet charged, kept until the person removes it, whatever its text looks like
     /// («American Express México» has no figure). Absent (`nil`) in what earlier versions kept
@@ -121,7 +156,7 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
     /// good payment from the same shop may take away by itself (`PendingPayments.settling`).
     /// One with a figure or a currency is money that didn't read, and only the person removes it.
     var isNameOnly: Bool {
-        kind == .unread && !text.contains(where: \.isNewline) && !text.contains(where: \.isNumber)
+        kind == .unread && importReview != true && !text.contains(where: \.isNewline) && !text.contains(where: \.isNumber)
             && !text.isEmpty && text != card && !WalletNotice.needsReview(text)
     }
 
@@ -137,10 +172,17 @@ public struct PendingPayment: Codable, Equatable, Identifiable, Sendable {
     /// that couldn't be saved; of a notice with no amount, its text as the shop when it looks
     /// like a name. `primary`: the currency a bare «$» stands for.
     public func prefill(primary: String) -> ExpensePrefill {
-        var fill = ExpensePrefill(date: spentOn ?? date)
+        var fill = ExpensePrefill(date: paymentDate)
+        fill.category = category
+        fill.currency = capturedCurrency
+        if let imported {
+            fill.countedAmount = imported.countedValue ?? nil
+            fill.uncountedReason = imported.uncountedReason
+        }
         switch kind {
         case .unsaved:
-            if let amount, let read = CaptureText.amount(in: amount), read.value != 0 {
+            let known = capturedValue.map { ParsedAmount(value: $0, currencyMarker: capturedCurrency) }
+            if let read = known ?? amount.flatMap(CaptureText.amount(in:)), read.value != 0 {
                 fill.amountText = AmountTyping.grouped(read.value.magnitude
                     .formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(AmountTyping.written)))
                 fill.isRefund = read.value < 0
@@ -180,6 +222,10 @@ public struct NoticePairing: Codable, Equatable, Sendable {
 public struct ExpensePrefill: Equatable, Sendable {
     /// As the amount field writes it: «1,234.50».
     public var amountText: String?
+    public var category: String?
+    /// The review sheet must keep the same budget share as a one-tap CSV retry.
+    public var countedAmount: Decimal?
+    public var uncountedReason: String?
     public var isRefund = false
     /// ISO code, when the payment said its currency.
     public var currency: String?
@@ -206,6 +252,12 @@ public struct ExpensePrefill: Equatable, Sendable {
 /// 2026-11-18, «un pago nunca se pierde»: a week of a failing store, or a month without opening
 /// «Hoy», used to drop them with no warning; 2026-11-19, the notices too).
 public enum PendingPayments {
+    /// Home's totals and duplicates are about this month only. Keep the other months in
+    /// the underlying list and show their unresolved payments with the usual age limits.
+    public static func forHome(_ list: [PendingPayment], now: Date, calendar _: Calendar = .current) -> [PendingPayment] {
+        current(list, now: now)
+    }
+
     public static let limit = 20
     static let keepDays = 30
 

@@ -111,6 +111,7 @@ Una sola altura de renglón, una sola separación entre secciones y una sola cur
 | `xxxl` | 32 | Arriba de una hoja sin barra |
 | `screen` | 24 | **Margen izquierdo y derecho de toda pantalla** |
 | `tileLine` / `tileItem` | 2 / 6 | **Excepción:** dentro de una tarjeta de «En qué se va», que es demasiado chica para la escala y perdería su monto |
+| `paymentActionGap` | 12 | **Excepción** de Hoy (`Tokens+Home.swift`). Entre la explicación del pago y el botón dorado, con los pasos `s` y `xxs` |
 | `outset` | −3 | Ajuste óptico (el «$» del héroe, un anillo por fuera) |
 
 ### Radios (`Theme.Radius`)
@@ -160,7 +161,7 @@ Más tokens de gráficas por zona en `Theme/Tokens+Home.swift`, `Tokens+Editor.s
 | `Text(…).ticketKey(_:)` | Llave chica sobre una cifra dentro de un ticket («Llevas», «Nota») | `Text("Por venir").ticketKey()` |
 | `.saveBar(_:enabled:action:)` | «Guardar» de toda hoja que guarda (abajo, con resumen) | `.saveBar("$89 en Oxxo", enabled: ok, action: save)`. También deja fija la barra de arriba, del color de la hoja: nada pasa por debajo ni queda cortado. Una hoja de «Cobros» sin «Guardar» usa `.staysUnderItsBar()`: el título y la salida siempre a la vista |
 | `.ticketProminent(_:)` | **El único** estilo de botón prominente (Liquid Glass en iOS 26) | `Button { … } label: { PrimaryButtonLabel("Listo") }.ticketProminent()` |
-| `PrimaryButtonLabel` | Etiqueta de la acción principal a todo lo ancho | `PrimaryButtonLabel("Configurar ahora", systemImage: "wallet.pass")` |
+| `PrimaryButtonLabel` | Etiqueta de la acción principal a todo lo ancho. Solo en el aviso de pagos, `fillingControl` incluye el borde nativo en los 44 pt y deja crecer el botón si el texto lo necesita | `PrimaryButtonLabel("Configurar ahora", systemImage: "wallet.pass")` |
 | `SecondaryButton` | La alternativa callada («Después») | `SecondaryButton("Después") { … }` |
 | `.buttonStyle(.tapTarget)` | Botón callado de una palabra o un símbolo («Listo», «Quitar», «Sin cambio», ✕): 44 pt de toque aunque se vea chico | `Button("Listo", action: done).buttonStyle(.tapTarget)` |
 | `Signature` | La firma de una barra de navegación («spendiem.», «mi dinero.»); deja de crecer donde dejan de crecer los botones de la barra | `Signature("spendiem", spoken: "Spendiem")` |

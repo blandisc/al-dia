@@ -368,6 +368,25 @@ final class RestoreSafetyTests: XCTestCase {
         XCTAssertEqual(try merchants(target), ["Mercado de prueba"])
         XCTAssertEqual(SubscriptionBook.saved.map(\.name), ["Internet"])
     }
+
+    func testAnotherSafetyCopyAtTheSameSecondCannotReplaceTheFirst() async throws {
+        let first = try phone(["Taxi", "Taxi"])
+        let second = try phone(["Café"])
+        let moment = at(12, 21, 40)
+        let copy = try await DailyBackup.safetyCopy(in: first.mainContext, password: password, into: folder, now: moment)
+        let file = folder.appending(path: copy.name)
+        let bytes = try Data(contentsOf: file)
+        do {
+            try await DailyBackup.restoreKeepingCopy(backup, in: second.mainContext, password: password,
+                                                     copyInto: folder, now: moment, money: nil, settings: [:])
+            XCTFail("Reutilizó el nombre de una copia que ya existía")
+        } catch {
+            XCTAssertEqual(error as? DailyBackup.Failure, .copyNotSaved)
+        }
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertEqual(try DailyBackup.read(file, password: password).expenses.map(\.merchant), ["Taxi", "Taxi"])
+        XCTAssertEqual(try merchants(second), ["Café"])
+    }
 }
 
 /// «Spendiem no pudo abrir tus gastos» (2026-11-11): reintentar sin abrir dos veces, la causa, y la

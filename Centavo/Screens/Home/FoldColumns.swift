@@ -21,13 +21,23 @@ struct FoldMeasure: Equatable {
 
 private struct ReadsFold: ViewModifier {
     @Binding var fold: CGFloat?
+    let width: Binding<CGFloat?>?
     @Environment(\.horizontalSizeClass) private var across
     @Environment(\.verticalSizeClass) private var down
     @State private var measure: FoldMeasure?
 
-    private var split: CGFloat? {
-        guard let measure else { return nil }
-        return FoldColumns.split(measure, isRegular: across == .regular && down == .regular)
+    private var isRegular: Bool { across == .regular && down == .regular }
+
+    // At once: with the animation of whatever opened the screen, it came in in one column
+    // and faded into two a second later (2026-12-23). Publish the width in the same
+    // transaction so even the first frame of a recovered month has the right columns.
+    private func update(_ screen: FoldMeasure?) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if let screen { width?.wrappedValue = screen.width }
+            fold = screen.flatMap { FoldColumns.split($0, isRegular: isRegular) }
+        }
     }
 
     func body(content: Content) -> some View {
@@ -35,20 +45,24 @@ private struct ReadsFold: ViewModifier {
             .onGeometryChange(for: FoldMeasure.self) { proxy in
                 FoldMeasure(width: proxy.size.width, leading: proxy.safeAreaInsets.leading,
                             trailing: proxy.safeAreaInsets.trailing)
-            } action: { measure = $0 }
-            // At once: with the animation of whatever opened the screen, it came in in one column
-            // and faded into two a second later (2026-12-23).
-            .onChange(of: split, initial: true) { _, new in
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { fold = new }
+            } action: { screen in
+                // A transient zero must not replace the last usable measurement on a size class change.
+                guard screen.width > Theme.Space.none else { return }
+                measure = screen
+                update(screen)
+            }
+            .onChange(of: isRegular, initial: true) { _, _ in
+                // Clear a previous split on entry if this view has not been measured yet.
+                update(measure)
             }
     }
 }
 
 extension View {
     /// Writes down where this screen splits in two, `nil` while it doesn't (`FoldColumns`).
-    func readsFold(_ fold: Binding<CGFloat?>) -> some View { modifier(ReadsFold(fold: fold)) }
+    func readsFold(_ fold: Binding<CGFloat?>, width: Binding<CGFloat?>? = nil) -> some View {
+        modifier(ReadsFold(fold: fold, width: width))
+    }
 }
 
 extension View {

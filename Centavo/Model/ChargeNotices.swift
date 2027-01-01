@@ -212,18 +212,22 @@ enum ChargeNotices {
             }
         }
 
+        // A long history can fill the write batch before a single future reminder.
+        // Include last month so monthly rules still see this month's due date.
+        let monthBack = calendar.date(byAdding: .month, value: -1, to: now) ?? now
         guard let originals = try? context.fetch(FetchDescriptor<Expense>(predicate: #Predicate { $0.repeatsMonthly == true })) else { return nil }
         for original in originals where original.amount > 0 {
             guard let id = original.fixedID, ids.contains(id) else { continue }
             let dues = RecurringSchedule.dates(rule: original.rule, anchor: original.date, day: original.repeatDay,
-                                               after: original.repeatsThrough ?? original.date, through: horizon)
+                                               after: max(original.repeatsThrough ?? original.date, monthBack), through: horizon)
             found.append(Charge(id: id, name: original.shownName, price: price(original.amount, original.currencyMarker),
                                 isEstimated: false, rule: original.rule, dues: dues))
         }
         // One that just started may still be in the list: it is the expense by now.
         let started = Set(originals.compactMap(\.fixedID))
         for plan in FixedPlan.saved where ids.contains(plan.id.uuidString) && !started.contains(plan.id.uuidString) && plan.value > 0 {
-            let later = RecurringSchedule.dates(rule: plan.repeatRule, anchor: plan.firstDate, day: plan.day, after: plan.firstDate, through: horizon)
+            let later = RecurringSchedule.dates(rule: plan.repeatRule, anchor: plan.firstDate, day: plan.day,
+                                                after: max(plan.firstDate, monthBack), through: horizon)
             found.append(Charge(id: plan.id.uuidString, name: MerchantName.readable(plan.merchant) ?? plan.merchant,
                                 price: price(plan.value, plan.currency), isEstimated: false, rule: plan.repeatRule, dues: [plan.firstDate] + later))
         }

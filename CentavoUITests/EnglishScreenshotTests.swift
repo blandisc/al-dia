@@ -17,6 +17,7 @@ final class EnglishScreenshotTests: XCTestCase {
         XCUIDevice.shared.appearance = .dark
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-centavo-dibujos-quietos"] + extra
+        if !extra.contains("-monthlyBudget") { app.launchArguments += ["-monthlyBudget", ""] }
         app.launch()
         if let identifier {
             let element = app.descendants(matching: .any)[identifier]

@@ -1,3 +1,4 @@
+import AppIntents
 import CentavoCore
 import XCTest
 @testable import Centavo
@@ -17,7 +18,31 @@ final class WalletWatchTests: XCTestCase {
         XCTAssertFalse(DailyBackup.Settings.isOurs(WalletWatch.lastArrivalKey))
     }
 
+    // Installed automations refer to the app and these exact action parameters.
+    func testInstalledWalletActionsStillAcceptTheirInputs() {
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "com.blandisc.centavo")
+        // Se escribe directo: por «key path» Swift lee antes de escribir, y un dato obligatorio sin valor detiene la app.
+        let expense = LogExpenseIntent()
+        expense.amount = "125"
+        for value in ["A", nil] as [String?] {
+            expense.merchant = value
+            expense.card = value
+            XCTAssertEqual(expense.merchant, value)
+            XCTAssertEqual(expense.card, value)
+        }
+        XCTAssertEqual(expense.amount, "125")
+        let wallet = LogWalletNoticeIntent()
+        wallet.notice = "125"
+        for value in ["A", nil] as [String?] {
+            wallet.subtitle = value
+            XCTAssertEqual(wallet.subtitle, value)
+        }
+        XCTAssertEqual(wallet.notice, "125")
+    }
+
+    /// Review the workflow of a new signed iPhone export before changing ShortcutFile.digest.
     func testOnlyTheReviewedExportIsAvailable() throws {
+        XCTAssertEqual(ShortcutFile.name, "Registrar aviso de Wallet")
         XCTAssertNil(ShortcutFile.checked(nil))
         // El atajo no viene en el repositorio público. Si viene pero no es el revisado, sí falla.
         try XCTSkipIf(Bundle.main.url(forResource: ShortcutFile.name, withExtension: "shortcut") == nil, "Esta copia no trae el atajo")

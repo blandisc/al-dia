@@ -86,6 +86,7 @@ struct ExpenseListView: View {
     @State private var pendingStored = UserDefaults.standard.string(forKey: UnreadNotice.listKey) ?? ""
     /// The pending payment «Anotar» opened the sheet for, until the sheet closes.
     @State private var resolvingPending: PendingPayment?
+    @State private var figureBeforeReview: String?
     @AppStorage(WhereItGoesStyle.key) private var whereItGoesStyle = WhereItGoesStyle.bar.rawValue
     /// What was just deleted, kept a few seconds so it can come back.
     @State private var lastDeleted: DeletedExpense?
@@ -233,6 +234,7 @@ struct ExpenseListView: View {
         let offset = shownOffset
         let isCurrent = offset == 0
         let viewed = viewedMonth(offset)
+        let homePending = model.pending(stored: pendingStored, now: now)
         let lastCapture = CaptureArrival.date(walletArrival)
         let health = CaptureArrival.health(lastCapture: lastCapture, session: guideOpened, first: firstArrival, now: AppClock.now)
 
@@ -252,7 +254,7 @@ struct ExpenseListView: View {
                                        sources: storedSources, categoryColors: storedCategoryColors,
                                        sourceColors: storedSourceColors),
                 health: health,
-                pending: isCurrent ? UnreadNotice.pending(stored: pendingStored, now: now) : [],
+                pending: isCurrent ? homePending : [],
                 selectedDay: pick.holding(selectedDay, on: viewed), selectedCategory: pick.holding(selectedCategory, on: viewed),
                 entrance: entrance, listWidth: listWidth, fold: newestRows.isEmpty ? nil : fold, actions: actions
             )
@@ -261,7 +263,7 @@ struct ExpenseListView: View {
             // boleto printed and today breathed behind the cover, and «Ver mi día» found «Hoy»
             // already done. Drawn as the welcome goes, its entrance plays where it is seen.
             let content = Group {
-                if welcomeHides { Theme.background } else { home }
+                if welcomeHides || (entrance.arrivesDrawn && listWidth == nil) { Theme.background } else { home }
             }
             // Measured here, inside the bars, and as wide as what is given, never as what it holds: outside,
             // the column of bars the iPhone Duo stands up beside another app wasn't taken away, and the
@@ -269,8 +271,7 @@ struct ExpenseListView: View {
             // its content's width, so a width read there stayed at the landscape one. Nothing is given yet on
             // opening: with that zero the boleto was measured with «31» in two lines, and kept that room.
             .frame(minWidth: Theme.Space.none, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > Theme.Space.none { listWidth = $0 } }
-            .readsFold($fold)
+            .readsFold($fold, width: $listWidth)
             // A sheet's keyboard is not this screen's: it shrank the list behind, and iOS put the
             // first expense on top, so closing «Nuevo gasto» left the figure out of sight
             // (2026-12-23). Only the search types here.
@@ -392,7 +393,7 @@ struct ExpenseListView: View {
                 NewExpenseSheet(pending: $resolvingPending,
                                 // A month to come has no expenses yet: what is written down on it is today's.
                                 initialDate: offset >= 0 ? nil : MonthNavigator.closingMoment(of: viewed),
-                                primaryCurrency: primaryCurrency, saved: removePending, landed: model.willLand)
+                                primaryCurrency: primaryCurrency, saved: reviewed, landed: model.willLand)
             }
             // The intents and «Descartar» write the list straight to `UserDefaults`.
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
@@ -486,7 +487,7 @@ struct ExpenseListView: View {
                     }
                 }
             }
-            .modifier(NewsWatch(isShown: $showingNews, isTaken: isCovered || searchOpen, waits: newsWaits,
+            .modifier(NewsWatch(isShown: $showingNews, isTaken: isCovered || searchOpen, waits: newsWaits(homePending),
                                 links: linksOpened, open: openNews))
             .onChange(of: storedPlans) { _, value in
                 if Store.syncsBudget { BudgetSync.push(value, for: FixedPlan.key) }
@@ -554,8 +555,10 @@ struct ExpenseListView: View {
                         if Store.syncsBudget { BudgetSync.markOnboarded() }
                     }
                     afterOnboarding = exit
-                    // Its month is on the way: the rest of «Hoy» is already there when it gets to its place.
-                    if MonthLanding.shared.isComing { showUnderWelcome() }
+                    // Its month is on the way: the rest of «Hoy» is already there when it lands.
+                    // Large text and reduced motion skip the flight. A completed restore still
+                    // needs the actual figure on the first frame.
+                    if (exit == .recovered && phone.step == .done) || MonthLanding.shared.isComing { showUnderWelcome() }
                     // It already turned into «Hoy» (O7): nothing left to slide away.
                     var leaves = Transaction()
                     leaves.disablesAnimations = exit == .landed || MonthLanding.shared.isComing
@@ -596,7 +599,8 @@ struct ExpenseListView: View {
             ignoreWallet: {
                 withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) { ignoresWallet = true }
             },
-            logPending: { logPending($0) },
+            correct: correct,
+            logPending: logPending,
             discardPending: { removePending($0.id) },
             discardAllPending: { ids in
                 UnreadNotice.remove(ids)
@@ -734,7 +738,8 @@ private struct HomeActions {
     /// «No uso Wallet» on the warning or the empty screen's card: «Avisar si no llegan pagos» off.
     let ignoreWallet: () -> Void
     /// The payments the capture couldn't write down (`PendingPaymentsPanel`).
-    let logPending: (PendingPayment) -> Void
+    let correct: (PaymentCorrections.Action, String?) -> Void
+    let logPending: (PendingPayment, String?) -> Void
     let discardPending: (PendingPayment) -> Void
     let discardAllPending: (Set<UUID>) -> Void
     let setPrimary: (String) -> Void
@@ -847,6 +852,10 @@ private struct HomeContent: View, Equatable {
                          reserved: month.pace?.reserved ?? 0)
             : nil
         let shown = model.numbers(for: month, viewed: viewed)
+        // The figure covers the whole month even when the ledger is filtered.
+        let repeated: [PaymentCorrections.Target] = isCurrent ? monthRows.compactMap { expense in
+            PaymentCorrections.canRemove(expense, now: now) ? PaymentCorrections.Target(expense) : nil
+        } : []
         let header = { (part: HomeHeader.Part) in
             HomeHeader(
                 part: part, month: part == .list ? month : shown,
@@ -856,7 +865,7 @@ private struct HomeContent: View, Equatable {
                 selectedDay: listDay, pickedDay: selectedDay, selectedCategory: selectedCategory,
                 charges: charges, isFuture: isFuture,
                 showsCapture: isCurrent && !settings.ignoresWallet,
-                health: health, pending: pending,
+                health: health, pending: pending, repeated: repeated, catalog: catalog,
                 backupWarning: isCurrent ? settings.backupWarning : nil,
                 placeWarning: isCurrent ? settings.placeWarning : nil,
                 isArriving: isCurrent && settings.isArriving,
@@ -1108,6 +1117,8 @@ private struct HomeHeader: View {
     let showsCapture: Bool
     let health: CaptureHealth
     let pending: [PendingPayment]
+    let repeated: [PaymentCorrections.Target]
+    let catalog: CategoryCatalog
     let backupWarning: String?
     let placeWarning: String?
     let isArriving: Bool
@@ -1183,11 +1194,15 @@ private struct HomeHeader: View {
                     // The boleto follows close (owner, 2026-10-30: «mira el espacio»); the carousel adds
                     // its own room to swipe on.
                     .ticketRow(bottom: Theme.Space.s)
-
-                if let code = month.currencySwitch {
-                    CurrencySuggestionRow(code: code) { actions.setPrimary(code) }
-                        .ticketRow(bottom: Theme.Space.xl)
-                }
+            }
+            // Payments the capture couldn't write down: said with or without expenses, above the
+            // empty ticket too (the first payment may be the one that didn't read; 2026-11-11).
+            if showsMonth, isCurrent {
+                corrections
+            }
+            if showsMonth, !(storeIsEmpty && pace == nil), let code = month.currencySwitch {
+                CurrencySuggestionRow(code: code) { actions.setPrimary(code) }
+                    .ticketRow(bottom: Theme.Space.xl)
             }
             // Beside the figure, which isn't whole yet: under Wallet's card nobody saw it (CI-1).
             if showsMonth, isArriving { ArrivingRow().ticketRow() }
@@ -1234,13 +1249,6 @@ private struct HomeHeader: View {
                         .padding(.top, Theme.Space.xxl)
                         .ticketRow()
                 }
-            }
-            // Payments the capture couldn't write down: said with or without expenses, above the
-            // empty ticket too (the first payment may be the one that didn't read; 2026-11-11).
-            if showsMonth, !pending.isEmpty {
-                PendingPaymentsPanel(pending: pending, log: actions.logPending, discard: actions.discardPending,
-                                     discardAll: actions.discardAllPending, openGuide: actions.openGuideFromWarning)
-                    .ticketRow()
             }
             // While searching, only the results: with nothing in the store the empty ticket said
             // «Tu mes empieza aquí» under «Sin resultados» (2026-11-18).
@@ -1291,6 +1299,42 @@ private struct HomeHeader: View {
         .contentShape(Rectangle())
         // Not over the list's own column on the open Duo: it turned the page across the fold.
         .gesture(pageSwipe)
+    }
+
+    private var currentFigure: String? { figure(said: false) }
+
+    /// The big figure, as written or as VoiceOver says it. In English «$» alone is heard as
+    /// dollars, so the said one names the currency, like every other figure that is spoken.
+    private func figure(said: Bool) -> String? {
+        let total = month.summary.primary
+        func whole(_ amount: Decimal) -> String {
+            guard said, let iso = total.isoCode else { return wholeMoney(amount) }
+            return spokenWholeMoney(amount, isoCode: iso)
+        }
+        guard let pace = month.pace else {
+            if storeIsEmpty { return nil }
+            return said ? spokenMoney(total.amount, isoCode: total.isoCode, label: total.label)
+                : formatMoney(total.amount, isoCode: total.isoCode, label: total.label)
+        }
+        if pace.isOverspent { return whole(pace.overspentShown) }
+        if pace.isFixedOverBudget { return nil }
+        return whole(pace.dailyAllowance.magnitude)
+    }
+
+    @ViewBuilder private var corrections: some View {
+        let undo = model.corrections.undoID(now: now)
+        if !pending.isEmpty || !repeated.isEmpty || undo != nil {
+            let figure = currentFigure
+            PendingPaymentsPanel(pending: pending, log: { actions.logPending($0, figure) }, discard: actions.discardPending,
+                                 discardAll: actions.discardAllPending, openGuide: actions.openGuideFromWarning,
+                                 repeated: repeated, primary: currency, catalog: catalog, hasBudget: month.pace != nil,
+                                 correct: { actions.correct($0, figure) }, undoID: undo, before: model.corrections.before)
+                .onChange(of: figure) {
+                    guard let value = self.figure(said: true) else { return }
+                    AccessibilityNotification.Announcement(String(localized: "Ahora dice \(value).")).post()
+                }
+                .ticketRow()
+        }
     }
 
     private var setApart: String? {
@@ -1379,7 +1423,8 @@ private struct HomeLedger: View {
                 ForEach(group.items) { expense in
                     // The divider already draws the line above a day's first row.
                     LedgerRow(expense: expense, primaryCurrency: primaryCurrency, catalog: catalog,
-                              perforated: expense.id != group.items.first?.id)
+                              perforated: expense.id != group.items.first?.id,
+                              warnedAbove: !model.isSearching && PaymentCorrections.canRemove(expense, now: now))
                         // A tap, not a Button: a button also fires when a swipe lets go
                         // on it, and a tap gives up as soon as the finger moves. While
                         // a row is open, a tap on another only closes it, as in a list.
@@ -1399,7 +1444,7 @@ private struct HomeLedger: View {
                         // «Me lo reembolsan»; after that, the reason it had before.
                         if expense.maybeRepeated == true {
                             Button("No es repetida", systemImage: "checkmark.circle") {
-                                actions.change(expense) { $0.maybeRepeated = nil }
+                                actions.change(expense) { $0.markNotRepeated() }
                             }
                         }
                         if expense.isUncounted {
@@ -1452,7 +1497,7 @@ private struct HomeLedger: View {
     /// more closure for the CI's older type-checker.
     @ViewBuilder private func voiceOverActions(_ expense: Expense) -> some View {
         if expense.maybeRepeated == true {
-            Button("No es repetida") { actions.change(expense) { $0.maybeRepeated = nil } }
+            Button("No es repetida") { actions.change(expense) { $0.markNotRepeated() } }
         }
         if expense.isUncounted {
             Button("Sí cuenta") { actions.change(expense) { $0.markCounted() } }
@@ -1799,16 +1844,16 @@ private struct NewExpenseSheet: View {
     @Binding var pending: PendingPayment?
     let initialDate: Date?
     let primaryCurrency: String
-    let saved: (PendingPayment.ID) -> Void
+    let saved: (PendingPayment, PersistentIdentifier) -> Void
     let landed: (PersistentIdentifier) -> Void
 
     var body: some View {
         let payment = pending
         ExpenseEditorView(expense: nil, initialDate: initialDate,
-                          prefill: payment?.prefill(primary: primaryCurrency),
+                          prefill: payment?.prefill(primary: primaryCurrency), pendingID: payment?.id,
                           onSave: { id in
                               landed(id)
-                              if let payment { saved(payment.id) }
+                              if let payment { saved(payment, id) }
                           },
                           keepsDraft: payment == nil)
     }
@@ -1971,9 +2016,19 @@ private extension ExpenseListView {
 
     /// «Anotar» on a pending payment: the sheet of a new expense, filled with what was read.
     /// The payment stays pending until that sheet saves; «Cancelar» leaves it there.
-    private func logPending(_ payment: PendingPayment) {
+    private func logPending(_ payment: PendingPayment, before: String?) {
+        guard !adding, UnreadNotice.pending().contains(payment) else { return }
+        figureBeforeReview = before
         resolvingPending = payment
         adding = true
+    }
+
+    private func reviewed(_ payment: PendingPayment, id: PersistentIdentifier) {
+        if let expense = context.model(for: id) as? Expense {
+            model.corrections.reviewed(payment, expense: expense, before: figureBeforeReview, now: now)
+        }
+        reloadPending()
+        WidgetBridge.refresh()
     }
 
     /// Written down or discarded: off the list, and off the screen without waiting to be told.
@@ -2017,8 +2072,8 @@ private extension ExpenseListView {
     private var isCovered: Bool { presentsSomething || phone.offersBackup || phone.asksPassword || !restoreOutcome.isEmpty }
 
     /// What is new waits: the welcome may come, or a payment is waiting to be written down.
-    private var newsWaits: Bool {
-        welcomeHides || !welcomeDecided || !UnreadNotice.pending(stored: pendingStored, now: now).isEmpty
+    private func newsWaits(_ homePending: [PendingPayment]) -> Bool {
+        welcomeHides || !welcomeDecided || !homePending.isEmpty
     }
 
     /// «Pruébalo»: the real thing, ready to start. It writes nothing down by itself.
@@ -2278,24 +2333,36 @@ private extension ExpenseListView {
         }
     }
 
+    private func correct(_ action: PaymentCorrections.Action, before: String?) {
+        do {
+            try model.corrections.apply(action, before: before, primary: primaryCurrency, in: context)
+            reloadPending()
+            countStore()
+            model.storeSaved()
+            WidgetBridge.refresh()
+        } catch {
+            saveProblem = SaveProblem(title: "No se guardó el cambio", detail: SaveProblem.unchangedPersisting,
+                                      retry: { correct(action, before: before) })
+        }
+    }
+
     func delete(_ picked: Expense) {
-        let taken = RecurringExpenses.Deletion(picked, in: context), expense = taken.expense
-        let snapshot = DeletedExpense(expense, charge: RepeatSwitch.onlyPaid(by: expense, in: context))
         // Deleting a past month's last expense leaves that month on screen, empty, instead of
         // jumping to this one under «Deshacer» (2026-11-18).
         let viewed = viewedMonth(shownOffset)
-        if shownOffset < 0, MonthNavigator.isSameMonth(expense.date, as: viewed) { keptMonth = viewed }
+        if shownOffset < 0, MonthNavigator.isSameMonth(picked.date, as: viewed) { keptMonth = viewed }
         // The row goes and the ones under it close up; without it they jumped (2026-12-23).
-        let saved = withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
-            let gone = PairedSave.Row(expense)
-            context.delete(expense)
-            return persist(gone: gone, settle: {
-                if let charge = snapshot.charge { SubscriptionBook.remove(charge.id) }
-                taken.settle()
-            },
-                           retry: { delete(picked) })
+        let snapshot: DeletedExpense
+        do {
+            snapshot = try withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
+                try DeletedExpense.take(picked, in: context)
+            }
+        } catch {
+            context.rollback()
+            saveProblem = SaveProblem(title: "No se guardó el cambio", detail: SaveProblem.unchangedPersisting,
+                                      retry: { delete(picked) })
+            return
         }
-        guard saved else { return }
         countStore()
         // A search on screen is asked again, without the deleted expense.
         model.storeSaved()
@@ -2306,16 +2373,16 @@ private extension ExpenseListView {
     }
 
     func restore(_ deleted: DeletedExpense) {
-        guard let expense = deleted.make() else { return }
-        let saved = withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
-            context.insert(expense)
-            return persist(after: expense, settle: {
-                if let charge = deleted.charge { SubscriptionBook.restore(charge) }
-                RecurringExpenses.answer(putBack: expense)
-            },
-                           retry: { restore(deleted) })
+        do {
+            try withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: reduceMotion)) {
+                _ = try deleted.putBack(in: context)
+            }
+        } catch {
+            context.rollback()
+            saveProblem = SaveProblem(title: "No se guardó el cambio", detail: SaveProblem.unchangedPersisting,
+                                      retry: { restore(deleted) })
+            return
         }
-        guard saved else { return }
         model.storeSaved()
         countStore()
         withAnimation(Theme.Motion.undo) { lastDeleted = nil }
@@ -2349,7 +2416,7 @@ private extension ExpenseListView {
     /// Saves what the file brings and says how many came in, were already here or were left out.
     func importText(_ text: String, repeated: ExpenseImporter.Repeated) -> String {
         do {
-            return try ExpenseImporter.importCSV(text, into: context, repeated: repeated).text
+            return try ExpenseImporter.importCSV(text, into: context, repeated: repeated, pendingIn: .standard).text
         } catch CSVImporter.Failure.notOurFile {
             return String(localized: "Ese archivo no es un CSV exportado de Spendiem (le falta el encabezado Fecha, Comercio, Monto, Moneda).",
                           comment: "Fecha, Comercio, Monto, Moneda are the CSV's column names: keep them in Spanish")
@@ -2484,7 +2551,7 @@ private struct HeroTotal: View {
         self.pace = pace
         self.wholeMoney = wholeMoney
         self.entrance = entrance
-        _counted = State(initialValue: entrance.heroFigure)
+        _counted = State(initialValue: entrance.initialFigure(allowance))
     }
 
     /// This month, with a budget not yet blown, the figure to decide by is what can still go
@@ -2502,7 +2569,7 @@ private struct HeroTotal: View {
         return pace.fixedOverBudgetShown
     }
 
-    @State private var counted: Double = 0
+    @State private var counted: Double?
 
     /// This month, past the budget: how far past it (the hero's figure then).
     private var overage: Decimal? {
@@ -2517,7 +2584,7 @@ private struct HeroTotal: View {
     private var allowanceValue: Double { NSDecimalNumber(decimal: (allowance ?? 0).magnitude).doubleValue }
 
     /// The figure on its way up: whole money, like the final one.
-    private var countedText: String { wholeMoney(Decimal(counted.rounded(.down))) }
+    private var countedText: String { counted.map { wholeMoney(Decimal($0.rounded(.down))) } ?? allowanceText }
 
     private var allowanceText: String { wholeMoney((allowance ?? 0).magnitude) }
 
@@ -2588,7 +2655,7 @@ private struct HeroTotal: View {
 
     /// The number the figure rolls from and to.
     private var figureValue: Double {
-        if allowance != nil { return counted }
+        if allowance != nil { return counted ?? allowanceValue }
         return NSDecimalNumber(decimal: overage ?? summary.primary.amount).doubleValue
     }
 
@@ -2617,10 +2684,13 @@ private struct HeroTotal: View {
                 guard !reduceMotion, !entrance.arrivesDrawn else { counted = allowanceValue; return }
                 withAnimation(Theme.Motion.countUp) { counted = allowanceValue }
             }
-            .onChange(of: allowanceValue) { _, value in
-                // A past month has none: the figure keeps where it was for coming back.
-                guard allowance != nil else { return }
+            .onChange(of: allowance) { _, allowance in
+                // A past month has no allowance. Keep the last figure in Entrance for rebuilt rows,
+                // but clear this counter so coming back to a real zero also updates the figure.
+                guard allowance != nil else { counted = nil; return }
+                let value = allowanceValue
                 entrance.heroFigure = value
+                guard counted != nil else { counted = value; return }
                 // On the same clock as the boleto, the categories and the list under it.
                 withAnimation(reduceMotion ? nil : Theme.Motion.fold) { counted = value }
             }
@@ -2906,6 +2976,7 @@ private struct LedgerRow: View {
     let catalog: CategoryCatalog
     /// The dashed line on top; a day's first row has the divider there instead.
     var perforated = true
+    var warnedAbove = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var isRefund: Bool { expense.amount < 0 }
@@ -2928,7 +2999,7 @@ private struct LedgerRow: View {
     private func meta(spoken: Bool = false, withCard: Bool = true) -> String? {
         var parts: [String?] = []
         // A Wallet payment identical to one minutes before says so first (2026-11-02).
-        if expense.maybeRepeated == true {
+        if expense.maybeRepeated == true, !warnedAbove {
             if spoken {
                 parts.append(String(localized: "¿repetida? Igual a otro pago de hace unos minutos"))
             } else {

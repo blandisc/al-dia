@@ -63,6 +63,22 @@ enum DemoData {
     /// `-centavo-respaldo-ejemplo`: «Respaldo» with iCloud and one made today, which no simulator has.
     static var backupSample: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-respaldo-ejemplo") }
 
+    /// Keep the sample with the launch arguments. Even a failed test or a killed app
+    /// leaves no failure for the next launch, including one outside the demo.
+    static func showBackupFailure(_ failure: DailyBackup.Failure, at now: Date, defaults: UserDefaults = .standard) {
+        var reason = ["motivo": failure.name]
+        if failure == .notWritten {
+            let error = CocoaError(.fileWriteNoPermission) as NSError
+            reason["causa"] = "\(error.domain) \(error.code)"
+        }
+        let domain = UserDefaults.argumentDomain
+        var values = defaults.volatileDomain(forName: domain)
+        values[DailyBackup.failedKey] = now
+        values[DailyBackup.failedReasonKey] = reason
+        defaults.removeVolatileDomain(forName: domain)
+        defaults.setVolatileDomain(values, forName: domain)
+    }
+
     /// `-centavo-pregunta-contrasena`: whoever already had a password is asked once about iCloud.
     static var asksPassword: Bool { ProcessInfo.processInfo.arguments.contains("-centavo-pregunta-contrasena") }
 
@@ -147,11 +163,33 @@ enum DemoData {
         UserDefaults.standard.set(rules.stored, forKey: UserCatalog.categoryRulesKey)
     }
 
+    /// A demo starts as clean as its in-memory store. A budget from an earlier run
+    /// or the simulator's global preferences used to leak into the next one.
+    /// `-monthlyBudget 8000` still wins at launch. Move just that argument to writable
+    /// preferences so the test can change the budget, including an explicit empty value.
+    static func resetDemoPreferences(_ arguments: [String], defaults: UserDefaults = .standard) {
+        let key = BudgetStore.key
+        if let at = arguments.firstIndex(of: "-" + key), arguments.indices.contains(at + 1) {
+            defaults.set(arguments[at + 1], forKey: key)
+            let domain = UserDefaults.argumentDomain
+            var values = defaults.volatileDomain(forName: domain)
+            if values.removeValue(forKey: key) != nil {
+                defaults.removeVolatileDomain(forName: domain)
+                defaults.setVolatileDomain(values, forName: domain)
+            }
+        } else {
+            // Building the sample backup opens another container without launch arguments.
+            // Removing the key would expose the simulator's global budget again.
+            defaults.set("", forKey: key)
+        }
+        // The sample failure for this run is applied later, when its sheet opens.
+        for key in [DailyBackup.failedKey, DailyBackup.failedPartialKey, DailyBackup.failedReasonKey] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     static func makeContainer(arguments: [String] = ProcessInfo.processInfo.arguments) throws -> ModelContainer {
-        // A demo starts as clean as its in-memory store: a budget saved by an earlier run
-        // would leak into this one. `-monthlyBudget 8000` still applies (launch arguments
-        // win over what is saved).
-        UserDefaults.standard.removeObject(forKey: BudgetStore.key)
+        resetDemoPreferences(arguments)
         // Its changes too: a reused simulator carried the last run's history into the next one.
         UserDefaults.standard.removeObject(forKey: BudgetHistory.key)
         UserDefaults.standard.removeObject(forKey: CurrencyPreference.key)
@@ -195,6 +233,21 @@ enum DemoData {
             parts.day = day
             parts.hour = hour
             return calendar.date(from: parts)
+        }
+
+        if arguments.contains("-centavo-fs1") {
+            // The two coffees go through the real detector. UnreadNotice seeds the taxi.
+            UserDefaults.standard.set("470", forKey: BudgetStore.key)
+            UserDefaults.standard.set("MXN", forKey: CurrencyPreference.key)
+            var rules = CategoryRules()
+            rules.learn("Transporte", for: "Taxi")
+            rules.learn("Café", for: "Café")
+            UserDefaults.standard.set(rules.stored, forKey: UserCatalog.categoryRulesKey)
+            for seconds in [-120.0, -60.0] {
+                _ = try ExpenseRecorder.record(amountText: "MXN 65", merchant: "Café", card: "Banco azul",
+                                               in: context, primary: "MXN", rules: rules, now: now.addingTimeInterval(seconds))
+            }
+            return container
         }
 
         if arguments.contains("-centavo-portada") {

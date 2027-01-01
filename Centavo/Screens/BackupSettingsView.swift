@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// It runs by itself once a day (`DailyBackup.runIfDue`), and opens with a key in the person's
 /// iCloud unless they want a password of their own (CI-1, 2026-12-26).
 struct BackupSettingsView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var iconColumn = Theme.Size.iconColumn
     /// What it does as soon as it opens. `.newest`: the welcome's «¿Ya usabas Spendiem? Restaurar un
     /// respaldo» (2026-11-19), the same steps as «Restaurar respaldo». `.list`: «Elegir otro respaldo»
     /// on a new iPhone, whose newest is the one that didn't open (CI-1). `.page`: «Pruébalo» of «Novedades», which only shows it.
@@ -31,6 +33,9 @@ struct BackupSettingsView: View {
     @State private var isWrong = false
     /// Counts the taps on the button that solves a failure with the password.
     @State private var askedToWrite = 0
+    /// A scroll finishing after cancellation mustn't put the keyboard up again,
+    /// even if the fields have since reopened.
+    @State private var focusRequest: Int?
     @State private var droppingPassword = false
     @State private var hadAutomation = ThisPhone.hadAutomation
     /// The restore waiting for iCloud to finish, which goes on by itself.
@@ -74,7 +79,10 @@ struct BackupSettingsView: View {
     @State private var problemFix: DailyBackup.Failure.Fix?
     /// Choosing the folder or writing the password to solve a backup that failed: once done, it backs up.
     @State private var fixing = false
-    @FocusState private var writingPassword: Bool
+    private enum PasswordField { case first, repeatPassword }
+    @FocusState private var writingPassword: PasswordField?
+    @State private var passwordTravel: PasswordTravel?
+    @State private var passwordInView = false
 
     @State private var choosingFile = false
     @State private var fileToOpen: URL?
@@ -163,8 +171,7 @@ struct BackupSettingsView: View {
     private var form: some View {
         ScrollViewReader { reader in
             sections
-                .onChange(of: wantsPassword || changingPassword) { _, opens in if opens { showPassword(reader) } }
-                .onChange(of: askedToWrite) { showPassword(reader, thenWrite: true) }
+                .onChange(of: askedToWrite) { showPassword(reader) }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
                     #if DEBUG
@@ -194,15 +201,25 @@ struct BackupSettingsView: View {
     }
 
     /// A row out of the screen can't take the keyboard, so it is brought first.
-    private func showPassword(_ reader: ScrollViewProxy, thenWrite: Bool = false) {
-        Task {
+    private func showPassword(_ reader: ScrollViewProxy) {
+        // «Poner contraseña» and a retry request the keyboard. Just looking at the
+        // fields must never schedule a second movement (or a scroll after closing).
+        guard passwordOpen else { return }
+        let request = askedToWrite
+        focusRequest = request
+        func write() {
             // Once the section is there.
-            try? await Task.sleep(for: .seconds(Theme.Motion.Restore.afterArrival))
+            guard focusRequest == request, passwordOpen else { return }
+            focusRequest = nil
+            writingPassword = .first
+        }
+        if passwordInView {
+            write()
+        } else {
+            // The row is permanent, even before the fields unfold.
             withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: isStill)) {
-                reader.scrollTo(Self.passwordRow, anchor: .center)
-            } completion: {
-                if thenWrite { writingPassword = true }
-            }
+                reader.scrollTo(Self.passwordRow, anchor: .top)
+            } completion: { write() }
         }
     }
 
@@ -214,14 +231,12 @@ struct BackupSettingsView: View {
             asideSection
             notSetUpSection
             waitingSection
-            if changingPassword || (!hasPassword && (!hasCloud || wantsPassword)) { passwordSection }
             howSection
             automationSection
             restoreSection
             copiesSection
         }
         .ticketForm()
-        .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: passwordProblem == nil)
         .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: stage)
         .foregroundStyle(Theme.ink)
         .navigationBarTitleDisplayMode(.inline)
@@ -250,6 +265,8 @@ struct BackupSettingsView: View {
             shownPassword = nil
             isHere = false
             following?.cancel()
+            focusRequest = nil
+            passwordTravel = nil
             askingToRestore?.cancel()
             // Nobody would see it replace everything minutes later (independent review, 2026-12-26).
             stopWaiting()
@@ -348,19 +365,41 @@ struct BackupSettingsView: View {
         }
     }
 
+    private var passwordOpen: Bool {
+        changingPassword || (!hasPassword && (!hasCloud || wantsPassword))
+    }
+
     private var passwordSection: some View {
-        Section {
-            passwordField
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text("Contraseña").ticketCaption()
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, Theme.Size.rowInset)
+            passwordFields
+                .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: passwordProblem == nil)
+                .padding(.horizontal, Theme.Size.rowInset)
+                .ticketPanel()
+            passwordHint.padding(.horizontal, Theme.Size.rowInset)
+        }
+        .padding(.bottom, Theme.Space.xl)
+    }
+
+    private var passwordFields: some View {
+        BackupPasswordRows {
+            passwordField.frame(minHeight: Theme.Size.tapTarget)
             if !writesTheirs {
+                Divider()
                 SecureField("Repítela", text: $repeated, prompt: Text("Repítela").foregroundStyle(Theme.faint))
                     .font(.ticket(.field))
                     .textContentType(.newPassword)
+                    .focused($writingPassword, equals: .repeatPassword)
+                    .frame(minHeight: Theme.Size.tapTarget)
                     .accessibilityIdentifier("respaldo-repite")
             }
-            if let passwordProblem {
-                NoteText(passwordProblem, color: Theme.danger)
+            if let problem = passwordTravel?.leavingProblem ?? passwordProblem {
+                NoteText(problem, color: Theme.danger)
                     .accessibilityIdentifier("respaldo-contrasena-problema")
             }
+            Divider()
             Button(action: keepPassword) {
                 LinkActionLabel("Guardar contraseña", alignment: .leading)
             }
@@ -373,6 +412,7 @@ struct BackupSettingsView: View {
             }
             .accessibilityIdentifier("respaldo-guardar-contrasena")
             if hasPassword {
+                Divider()
                 Button(action: cancelChanging) {
                     Text("Conservar la contraseña")
                         .font(.ticket(.body))
@@ -381,6 +421,7 @@ struct BackupSettingsView: View {
                 }
                 .accessibilityIdentifier("respaldo-cancelar-cambio")
             } else if writesTheirs {
+                Divider()
                 Button { newPassword = ""; fold { writesTheirs = false } } label: {
                     Text("No la recuerdo: crear una nueva")
                         .font(.ticket(.body))
@@ -388,7 +429,8 @@ struct BackupSettingsView: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
                 }
                 .accessibilityIdentifier("respaldo-no-la-recuerdo")
-            } else if wantsPassword {
+            } else if hasCloud || wantsPassword {
+                Divider()
                 Button(action: cancelChanging) {
                     Text("Seguir sin contraseña")
                         .font(.ticket(.body))
@@ -397,28 +439,28 @@ struct BackupSettingsView: View {
                 }
                 .accessibilityIdentifier("respaldo-sin-contrasena")
             }
-        } header: {
-            Text("Contraseña").ticketCaption()
-        } footer: {
-            if hasPassword {
-                HintText("Los respaldos que ya tienes se abren con la contraseña anterior.")
-            } else if writesTheirs {
-                HintText("Es la que abre los respaldos que ya tienes.")
-            } else {
-                HintText("La contraseña se usará en los próximos respaldos. Guárdala también en la app Contraseñas.")
-            }
         }
-        .listRowBackground(Theme.surface)
+    }
+
+    @ViewBuilder private var passwordHint: some View {
+        if hasPassword {
+            HintText("Los respaldos que ya tienes se abren con la contraseña anterior.")
+        } else if writesTheirs {
+            HintText("Es la que abre los respaldos que ya tienes.")
+        } else {
+            HintText("La contraseña se usará en los próximos respaldos. Guárdala también en la app Contraseñas.")
+        }
     }
 
     private var passwordField: some View {
         SecureField("Contraseña", text: $newPassword, prompt: passwordPrompt.foregroundStyle(Theme.faint))
             .font(.ticket(.field))
             .textContentType(writesTheirs ? .password : .newPassword)
-            .focused($writingPassword)
+            .focused($writingPassword, equals: .first)
             .onChange(of: newPassword) { isWrong = false }
+            .onScrollVisibilityChange { passwordInView = $0 }
+            .onDisappear { passwordInView = false }
             .accessibilityIdentifier("respaldo-contrasena")
-            .id(Self.passwordRow)
     }
 
     private var passwordPrompt: Text {
@@ -464,7 +506,10 @@ struct BackupSettingsView: View {
             if working, stage == nil {
                 ProgressView().frame(maxWidth: .infinity, minHeight: Theme.Size.capsuleLabel)
             } else {
-                PrimaryButtonLabel("Respaldar ahora", systemImage: "arrow.clockwise.icloud")
+                // On a closed Duo at the largest type the icon cut off even the first word (2026-12-31).
+                // One label, never a ViewThatFits: inside the glass it kept the icon alone and grew to fill the
+                // screen with the text at its normal size (2027-01-01).
+                PrimaryButtonLabel("Respaldar ahora", systemImage: dynamicTypeSize.isAccessibilitySize ? nil : "arrow.clockwise.icloud")
             }
         }
         .ticketProminent()
@@ -576,15 +621,74 @@ struct BackupSettingsView: View {
     }
 
     /// Where it is kept, its password and how it runs by itself: a row each.
+    /// One stable Form row. Inserting a section and removing separate rows gave
+    /// the list its own animation on top of the fold, with different end times.
     private var howSection: some View {
         Section {
-            whereRow
-            if hasCloud, !changingPassword, !wantsPassword { ownPasswordRow }
-            if hasPassword, !changingPassword { passwordRows }
+            TimelineView(.animation(paused: passwordTravel == nil)) { _ in
+                let end: Double = passwordOpen ? 1 : 0
+                let position = isStill ? end : passwordTravel?.position(at: CACurrentMediaTime()) ?? end
+                passwordPanel(at: position)
+                    .onChange(of: position == end, initial: true) { _, finished in
+                        if finished, passwordTravel != nil { passwordTravel = nil }
+                    }
+            }
+            .transaction { transaction in
+                if passwordTravel != nil {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .id(Self.passwordRow)
         } footer: {
             HintText(folderHint)
         }
-        .listRowBackground(Theme.surface)
+    }
+
+    private func passwordPanel(at position: Double) -> some View {
+        let frame = PasswordTravel.Frame(position: position)
+        return VStack(spacing: Theme.Space.none) {
+            PasswordRoom(share: frame.room) {
+                if passwordOpen || frame.room > 0 {
+                    passwordSection
+                        .opacity(frame.fields)
+                        .allowsHitTesting(passwordOpen && frame.fields > 0)
+                        .accessibilityHidden(!passwordOpen || frame.room < 1)
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            VStack(spacing: Theme.Space.none) {
+                whereRow
+                    .padding(.vertical, Theme.Size.formRowAir)
+                PasswordRoom(share: 1 - frame.room) {
+                    // Once folded they leave: an invisible row could still be read and tapped by VoiceOver.
+                    if !passwordOpen || frame.room < 1 {
+                        VStack(spacing: Theme.Space.none) {
+                            if hasCloud {
+                                rowDivider
+                                ownPasswordRow.padding(.vertical, Theme.Size.formRowAir)
+                            }
+                            if hasPassword {
+                                rowDivider
+                                passwordRows
+                            }
+                        }
+                        .opacity(frame.options)
+                        .allowsHitTesting(!passwordOpen && frame.options > 0)
+                        .accessibilityHidden(passwordOpen || frame.room > 0)
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+            }
+            .padding(.horizontal, Theme.Size.rowInset)
+            .ticketPanel()
+        }
     }
 
     /// With iCloud nothing has to be chosen: another folder is an option, and there is a way back.
@@ -635,7 +739,7 @@ struct BackupSettingsView: View {
 
     private var ownPasswordRow: some View {
         Button {
-            if hasPassword { droppingPassword = true } else { fold { wantsPassword = true } }
+            if hasPassword { droppingPassword = true } else { changePasswordPanel { wantsPassword = true } }
         } label: {
             IconRow("Usar mi propia contraseña", systemImage: "lock", endsInWords: true) {
                 Text(hasPassword ? "Sí" : "No")
@@ -693,6 +797,11 @@ struct BackupSettingsView: View {
         }
     }
 
+    /// Between two rows, from where their words start: the same line as the other cards of the page.
+    private var rowDivider: some View {
+        Divider().padding(.leading, iconColumn + Theme.Space.m)
+    }
+
     @ViewBuilder private var passwordRows: some View {
             Button {
                 Task { await reveal() }
@@ -707,10 +816,13 @@ struct BackupSettingsView: View {
                 }
             }
             .accessibilityIdentifier("respaldo-ver-contrasena")
+            .padding(.vertical, Theme.Size.formRowAir)
+            rowDivider
             Button { Task { await startChanging() } } label: {
                 IconRow("Cambiar contraseña", systemImage: "key") { EmptyView() }
             }
             .accessibilityIdentifier("respaldo-cambiar-contrasena")
+            .padding(.vertical, Theme.Size.formRowAir)
     }
 
     /// Why the last backup went apart, in one line; what to do about it are the two rows under
@@ -882,8 +994,7 @@ struct BackupSettingsView: View {
         if let place = said.firstIndex(of: "-centavo-respaldo-fallo"), said.indices.contains(place + 1),
            let failure = DailyBackup.Failure.saidOfABackup.first(where: { $0.name == said[place + 1] }) {
             last = nil
-            DailyBackup.noteCause(failure == .notWritten ? CocoaError(.fileWriteNoPermission) : nil)
-            DailyBackup.noteFailure(failure, at: AppClock.now)
+            DemoData.showBackupFailure(failure, at: AppClock.now)
         }
     }
     #endif
@@ -911,7 +1022,7 @@ struct BackupSettingsView: View {
             folderPurpose = .backup
             choosingFolder = true
         case .ownPassword, .theirPassword:
-            fold { wantsPassword = true; writesTheirs = fix == .theirPassword }
+            changePasswordPanel { wantsPassword = true; writesTheirs = fix == .theirPassword }
             askedToWrite += 1
         }
     }
@@ -1005,15 +1116,7 @@ struct BackupSettingsView: View {
             // Whoever leaves the key for a password of their own doesn't want it in iCloud.
             defaults.set("no", forKey: DailyBackup.passwordInCloudKey)
         }
-        newPassword = ""
-        repeated = ""
-        fold {
-            hasPassword = true
-            changingPassword = false
-            wantsPassword = false
-            writesTheirs = false
-        }
-        writingPassword = false
+        closePasswordPanel(saved: true)
         backUpIfFixed()
     }
 
@@ -1057,14 +1160,39 @@ struct BackupSettingsView: View {
     private func startChanging() async {
         guard await OwnerCheck.confirm(reason: String(localized: "Para cambiar la contraseña del respaldo.")) else { return }
         shownPassword = nil
-        withAnimation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill)) { changingPassword = true }
+        changePasswordPanel { changingPassword = true }
     }
 
     private func cancelChanging() {
-        newPassword = ""
-        repeated = ""
         fixing = false
-        fold { changingPassword = false; wantsPassword = false; writesTheirs = false }
+        closePasswordPanel(saved: false)
+    }
+
+    private func closePasswordPanel(saved: Bool) {
+        focusRequest = nil
+        writingPassword = nil
+        changePasswordPanel {
+            newPassword = ""
+            repeated = ""
+            if saved { hasPassword = true }
+            changingPassword = false
+            wantsPassword = false
+            writesTheirs = false
+        }
+    }
+
+    private func changePasswordPanel(_ change: () -> Void) {
+        let wasOpen = passwordOpen
+        let problem = passwordProblem
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            change()
+            guard wasOpen != passwordOpen else { return }
+            let now = CACurrentMediaTime()
+            passwordTravel = PasswordTravel.starting(at: now, from: passwordTravel, opening: passwordOpen,
+                                                     still: isStill, problem: problem)
+        }
     }
 
     /// Restoring opens a backup with the saved password and replaces everything: the owner first.
@@ -1524,6 +1652,69 @@ struct BackupSettingsView: View {
         }
         // A backup from when there was «Mi dinero» still brings it back whole, without naming it.
         return text + "."
+    }
+}
+
+/// The password card is drawn inside one Form row with its system insets removed.
+struct BackupPasswordRows<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Size.formRowAir) { content }
+            .padding(.vertical, Theme.Size.formRowAir)
+    }
+}
+
+/// Both pieces follow one clock, including on reversal. Keep the outgoing
+/// validation line's space while clearing the actual password immediately.
+struct PasswordTravel {
+    let start: Double
+    let origin: Double
+    let opening: Bool
+    var leavingProblem: String?
+
+    static func starting(at now: Double, from previous: Self?, opening: Bool, still: Bool,
+                         problem: String? = nil) -> Self? {
+        guard !still else { return nil }
+        let origin = previous?.position(at: now) ?? (opening ? 0 : 1)
+        return Self(start: now, origin: origin, opening: opening, leavingProblem: opening ? nil : problem)
+    }
+
+    func position(at now: Double) -> Double {
+        let elapsed = max(0, now - start)
+        let duration = Theme.Motion.foldSeconds
+        return opening ? min(1, origin + elapsed / duration)
+            : max(0, origin - elapsed / (duration - Theme.Motion.revealOutSeconds))
+    }
+
+    struct Frame {
+        let room: CGFloat
+        let fields: Double
+        let options: Double
+
+        init(position: Double) {
+            // Smoothstep keeps the ends still. Text takes turns, with the fields
+            // already fading while the bottom edge has barely started moving.
+            room = position * position * (3 - 2 * position)
+            let handoff = Theme.Motion.revealOutSeconds / Theme.Motion.foldSeconds
+            options = max(0, 1 - position / handoff)
+            fields = pow(max(0, (position - handoff) / (1 - handoff)), 2)
+        }
+    }
+}
+
+/// Measure at full height even at zero. Only the clipped window changes, so
+/// large type wraps exactly once and the next row follows the same edge.
+private struct PasswordRoom: Layout {
+    let share: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(.init(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: size.width, height: size.height * share)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil))
     }
 }
 

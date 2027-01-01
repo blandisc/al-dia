@@ -21,6 +21,8 @@ enum RestoreJournal {
         /// Its files are about to be set aside: the ones there were, and the ones already aside.
         var moneyFiles: MoneyFiles?
         var saving: Saving?
+        /// A restore of the same rows makes no history transaction. Absent in older notes.
+        var expensesUnchanged: Bool?
 
         var author: String { "restaurar." + id }
     }
@@ -130,6 +132,7 @@ enum RestoreJournal {
 
     /// The save of the expenses is one: its signature is in the store, or none of it is.
     private static func wasSaved(_ note: Note, in context: ModelContext) throws -> Bool {
+        if note.expensesUnchanged == true { return true }
         let author = note.author
         var history = HistoryDescriptor<DefaultHistoryTransaction>()
         history.predicate = #Predicate { $0.author == author }

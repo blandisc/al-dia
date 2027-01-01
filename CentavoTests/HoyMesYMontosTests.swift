@@ -14,6 +14,16 @@ final class HoyMesYMontosTests: XCTestCase {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
     }
 
+    @MainActor func testRecoveredMonthStartsWithTheCalculatedFigure() {
+        let entrance = Entrance()
+        XCTAssertEqual(entrance.initialFigure(350), 0)
+        entrance.arrivesDrawn = true
+        XCTAssertNil(entrance.initialFigure(nil))
+        XCTAssertEqual(entrance.initialFigure(350), 350)
+        XCTAssertEqual(entrance.initialFigure(-25), 25)
+        XCTAssertEqual(entrance.initialFigure(0), 0)
+    }
+
     func testAPastMonthStaysOnScreenAtMidnightOnTheFirst() {
         // September on screen on October 31 (one back); at midnight it is November: two back.
         let before = date(2026, 10, 31, hour: 23)

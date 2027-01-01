@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- **Revisa pagos debajo de «Hoy puedes gastar».** Anota un pago pendiente, borra un repetido o confirma que fueron dos compras. Si falta la cantidad, puedes revisarla. Al terminar ves la cifra anterior y puedes deshacer cada cambio.
 - **Guía viva: «Cómo usar Spendiem».** Busca lo que quieres hacer, pruébalo ahí mismo y ve cómo cambia lo que puedes gastar. Se abre desde Hoy, en «···», y desde Ajustes.
 - La guía para conectar Wallet usa el nombre exacto de cada botón de Atajos y avisa que dejes un solo atajo activo, para que un pago no se anote dos veces.
 - **«Se repite» en la hoja del gasto, a la vista.** Dices cada cuándo y cómo se anota: cuando llegue tu pago de Wallet, o solo. Una línea te enseña los próximos cobros.
@@ -18,6 +19,12 @@
 - «Dilo en una frase» ya no está al anotar un gasto. Decirle un gasto a Siri o a Atajos («Anotar en una frase») sigue igual.
 
 ### Fixed
+- En el Duo cerrado, la explicación del pago pendiente cabe en un renglón con letra normal. Los botones ocupan menos espacio y, con letra grande, el dibujo deja sitio al nombre del comercio.
+- Al recuperar un respaldo con letra grande, «Hoy puedes gastar» empieza con la cifra calculada. «Respaldar ahora» tiene más espacio para el texto.
+- Si contestas un cobro en un iPhone y editas su ficha en otro sin conexión, se conservan la respuesta y el precio. Deshacer una respuesta también se respeta al sincronizar.
+- Si un pago cae justo entre dos cobros, el segundo te lleva a revisar el primero antes de anotar otro gasto. Al elegir «Es este» por un monto muy distinto, ves qué precio se seguirá esperando.
+- Si una devolución cubre primero lo que faltaba para los cobros del mes, «Hoy puedes gastar» solo ofrece el dinero que queda libre.
+- Se corrigieron las cuotas de historiales largos y el apartado de un cobro cuyo pago ya estaba vinculado justo al inicio del mes siguiente.
 - Con el iPhone Duo abierto y Spendiem junto a otra app, «Hoy» ya cabe completo y no queda debajo de los botones.
 - En la mitad izquierda del iPhone Duo, las hojas (Ajustes, Presupuesto, Editar gasto…) ya usan todo su ancho, con el mismo margen a los dos lados.
 - «Quitar presupuesto» ya no queda a medias debajo de «Guardar» en el iPhone Duo.

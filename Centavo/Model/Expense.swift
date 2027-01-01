@@ -89,6 +89,11 @@ final class Expense {
         return String(localized: "Sin comercio", comment: "An expense saved without a merchant name (stored in Spanish, shown translated)")
     }
 
+    /// nil means never flagged. Remember «No es repetido» for the month's note.
+    func markNotRepeated() {
+        maybeRepeated = false
+    }
+
     /// A category the model suggested and nobody confirmed yet.
     var hasSuggestedCategory: Bool { category != nil && categorySource == Self.suggestedCategory }
 

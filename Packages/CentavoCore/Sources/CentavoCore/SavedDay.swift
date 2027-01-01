@@ -45,14 +45,17 @@ public struct SavedDay: Codable, Hashable, Comparable, Sendable {
     }
 
     private static func parts(_ text: String) -> DateComponents? {
-        let numbers = text.split(separator: "-").compactMap { Int($0) }
-        guard numbers.count == 3 else { return nil }
-        return DateComponents(year: numbers[0], month: numbers[1], day: numbers[2], hour: 12)
+        let fields = text.split(separator: "-", omittingEmptySubsequences: false)
+        guard fields.count == 3, let year = Int(fields[0]), let month = Int(fields[1]),
+              let day = Int(fields[2]) else { return nil }
+        return DateComponents(year: year, month: month, day: day, hour: 12)
     }
 
     private static func date(_ parts: DateComponents, in calendar: Calendar) -> Date? {
         var plain = Calendar(identifier: .gregorian)
         plain.timeZone = calendar.timeZone
+        // Calendar.date normalizes February 29 in a common year to March 1.
+        guard parts.isValidDate(in: plain) else { return nil }
         return plain.date(from: parts)
     }
 }

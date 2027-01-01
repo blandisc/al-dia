@@ -36,7 +36,7 @@ struct AddExpenseIntent: AppIntent {
         // «Anotar» reads again); one that doesn't or a zero is asked for again. `true`: kept.
         func keepUnsaved() -> Bool {
             guard let parsed = AmountParser.parse(amount), parsed.value != 0 else { return false }
-            UnreadNotice.noteUnsaved(amount: spoken(amount), merchant: merchant, card: nil)
+            UnreadNotice.noteUnsaved(amount: spoken(amount), merchant: merchant, card: nil, category: category?.id)
             return true
         }
         // One more try at a store that failed earlier in this launch (`Store.forIntent`).

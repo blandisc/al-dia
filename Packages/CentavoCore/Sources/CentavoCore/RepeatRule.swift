@@ -269,8 +269,10 @@ extension RecurringSchedule {
     public static func comingThisMonth(rule: RepeatRule, anchor: Date, day: Int? = nil, after: Date,
                                        now: Date, calendar: Calendar = .current) -> [Date] {
         guard let end = calendar.dateInterval(of: .month, for: now)?.end else { return [] }
-        return dates(rule: rule, anchor: anchor, day: day, after: after,
-                     through: end.addingTimeInterval(-1), calendar: calendar).filter { $0 > now }
+        // As in next(), skip old batches without consuming the 120-charge write cap.
+        let monthBack = calendar.date(byAdding: .month, value: -1, to: now) ?? now
+        return dates(rule: rule, anchor: anchor, day: day, after: max(after, monthBack),
+                     through: end, calendar: calendar).filter { $0 > now && $0 < end }
     }
 
     /// The next charge after `now`, for «próximo: lun 26 oct».

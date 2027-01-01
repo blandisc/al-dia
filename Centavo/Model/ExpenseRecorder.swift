@@ -28,6 +28,7 @@ enum ExpenseRecorder {
         amount: ParsedAmount? = nil,
         rawNotice: String? = nil,
         place: CLLocationCoordinate2D? = nil,
+        persist: (ModelContext, Expense) throws -> Void = { context, _ in try context.save() },
         in context: ModelContext,
         primary: String? = CurrencyPreference.chosen,
         rules: CategoryRules = UserCatalog.categoryRules,
@@ -40,7 +41,7 @@ enum ExpenseRecorder {
         // The amount a notice already read (`amount`) is used as is: reading its text a second
         // time lost thousands written with «'» or a thin space. Usually just the amount;
         // `CaptureText` also finds it when the whole payment came.
-        guard let parsed = amount ?? CaptureText.amount(in: amountText) else { return .unreadable }
+        guard let parsed = amount ?? WalletNotice.transactionFigure(amountText)?.amount else { return .unreadable }
         let name = merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sent = name.isEmpty ? Expense.noMerchant : String(name.prefix(maxMerchantLength))
         // A merchant renamed by hand comes back with its new name (`MerchantRules`: the rule
@@ -86,7 +87,7 @@ enum ExpenseRecorder {
         if expense.displayName == nil { expense.displayName = MerchantName.readable(merchantName) }
         if repeated { expense.maybeRepeated = true }
         context.insert(expense)
-        do { try context.save() } catch { context.rollback(); throw error }
+        do { try persist(context, expense) } catch { context.rollback(); throw error }
         // A zero or a failed save is not evidence of a recorded payment.
         WalletWatch.noteArrival(now)
         saved?(expense)
@@ -203,11 +204,13 @@ enum ExpenseRecorder {
         merchant: String,
         card: String? = nil,
         category: String? = nil,
+        persist: (ModelContext, Expense) throws -> Void = { context, _ in try context.save() },
         in context: ModelContext,
         primary: String = CurrencyPreference.current,
         rules: CategoryRules = UserCatalog.categoryRules,
         hidden: [String] = UserCatalog.notAutoAssigned,
-        now: Date = AppClock.now
+        now: Date = AppClock.now,
+        saved: ((Expense) -> Void)? = nil
     ) throws -> CaptureOutcome {
         guard let parsed = AmountParser.parse(amountText) else { return .unreadable }
         guard parsed.value != 0 else { return .empty }
@@ -230,7 +233,8 @@ enum ExpenseRecorder {
         context.insert(expense)
         // A failed save leaves nothing behind: Siri already said it failed, and a later save of
         // the same context would otherwise write it after all (and the person would add it again).
-        do { try context.save() } catch { context.rollback(); throw error }
+        do { try persist(context, expense) } catch { context.rollback(); throw error }
+        saved?(expense)
         return .saved(merchant: merchantName)
     }
 

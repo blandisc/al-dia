@@ -64,6 +64,14 @@ enum PairedSave {
         let days: Set<String>
     }
 
+    // Local only. Replay the affected IDs against the live list, never a snapshot that
+    // could discard a payment received while the app was closed.
+    enum Notice: Codable {
+        case consume(UUID)
+        case restore(PendingPayment, Date)
+        case imported(UnreadNotice.ImportChange)
+    }
+
     struct Journal: Codable {
         /// The settings as they were, and as they will be.
         let base: [String: String]
@@ -73,6 +81,7 @@ enum PairedSave {
         /// One that is no longer there once saved.
         let gone: Expected?
         var removals: [Removal]?
+        var notice: Notice?
     }
 
     static let journalKey = "cambioPendiente"
@@ -81,11 +90,43 @@ enum PairedSave {
     /// store as it was left, for the caller to roll back.
     @MainActor
     static func save(_ context: ModelContext, after expense: Expense? = nil, gone: Row? = nil,
+                     notice: Notice? = nil, noticeDefaults: UserDefaults = .standard,
                      settle: @MainActor () -> Void) throws {
         // One still pending, from when the store couldn't be read, goes first: this one would
         // take its place. In a context of its own, without what is being changed here.
-        if isPending { recover(in: ModelContext(context.container)) }
-        let (journal, logsDue) = try prepare(context, after: expense, gone: gone, settle: settle)
+        try finishPending(in: context, defaults: noticeDefaults)
+        // Wallet can settle a name-only notice while its editor is open.
+        // Check the payment ID at the commit, also on a retry after rollback.
+        if case .consume(let id) = notice {
+            let stored = noticeDefaults.string(forKey: UnreadNotice.listKey) ?? ""
+            guard PendingPayments.decode(stored).contains(where: { $0.id == id }) else { throw Failure.noticeResolved }
+        }
+        let (journal, logsDue) = try prepare(context, after: expense, gone: gone, notice: notice, settle: settle)
+        try commit(context, journal: journal, noticeDefaults: noticeDefaults)
+        if let logsDue { _ = try? RecurringExpenses.logDue(in: context, now: logsDue) }
+    }
+
+    enum Failure: Error { case stillPending, noticeResolved }
+
+    private static func finishPending(in context: ModelContext, defaults: UserDefaults) throws {
+        guard isPending else { return }
+        recover(in: ModelContext(context.container), noticeDefaults: defaults)
+        guard !isPending else { throw Failure.stillPending }
+    }
+
+    // The CSV batch is a single store transaction. One inserted row and its
+    // expected multiplicity are enough to witness the entire commit.
+    static func saveImport(_ context: ModelContext, inserting: [Expense], reviews: [CSVImporter.Review],
+                           defaults: UserDefaults) throws {
+        try finishPending(in: context, defaults: defaults)
+        guard let first = inserting.first,
+              let change = UnreadNotice.importChange(reviews: reviews, failed: [], saved: inserting, defaults: defaults)
+        else { return try context.save() }
+        let journal = try stage(context, after: first, gone: nil, notice: .imported(change), draft: Draft())
+        try commit(context, journal: journal, noticeDefaults: defaults)
+    }
+
+    private static func commit(_ context: ModelContext, journal: Journal?, noticeDefaults: UserDefaults) throws {
         do {
             try context.save()
         } catch {
@@ -93,37 +134,41 @@ enum PairedSave {
             throw error
         }
         if let journal {
-            apply(journal, late: false)
+            apply(journal, late: false, noticeDefaults: noticeDefaults)
             forget()
         }
-        if let logsDue { _ = try? RecurringExpenses.logDue(in: context, now: logsDue) }
     }
 
     /// Works out what the settings will say and notes it down, before anything is saved.
     @MainActor
     static func prepare(_ context: ModelContext, after expense: Expense? = nil, gone: Row? = nil,
-                        settle: @MainActor () -> Void) throws -> (journal: Journal?, logsDue: Date?) {
+                        notice: Notice? = nil, settle: @MainActor () -> Void) throws -> (journal: Journal?, logsDue: Date?) {
         let draft = Draft()
         $draft.withValue(draft) { settle() }
-        guard !draft.values.isEmpty || !draft.removals.isEmpty else { return (nil, draft.logsDue) }
+        guard notice != nil || !draft.values.isEmpty || !draft.removals.isEmpty else { return (nil, draft.logsDue) }
+        return (try stage(context, after: expense, gone: gone, notice: notice, draft: draft), draft.logsDue)
+    }
+
+    private static func stage(_ context: ModelContext, after expense: Expense?, gone: Row?,
+                              notice: Notice?, draft: Draft) throws -> Journal {
         func expected(_ row: Row) throws -> Expected { Expected(row: row, count: try row.count(in: context)) }
         let base = Dictionary(uniqueKeysWithValues: draft.values.keys.map { ($0, stored($0)) })
         let journal = Journal(base: base, values: draft.values, after: try expense.map { try expected(Row($0)) },
-                              gone: try gone.map(expected), removals: draft.removals)
+                              gone: try gone.map(expected), removals: draft.removals, notice: notice)
         SubscriptionBook.defaults.set(try JSONEncoder().encode(journal), forKey: journalKey)
-        return (journal, draft.logsDue)
+        return journal
     }
 
     static var isPending: Bool { SubscriptionBook.defaults.data(forKey: journalKey) != nil }
 
     /// What a closed app left halfway, as the store opens and before anything reads it.
-    static func recover(in context: ModelContext) {
+    static func recover(in context: ModelContext, noticeDefaults: UserDefaults = .standard) {
         guard let data = SubscriptionBook.defaults.data(forKey: journalKey) else { return }
         guard let journal = try? JSONDecoder().decode(Journal.self, from: data) else { return forget() }
         do {
             let isThere = try journal.after.map { try $0.row.count(in: context) >= $0.count } ?? true
             let isGone = try journal.gone.map { try $0.row.count(in: context) <= $0.count } ?? true
-            if isThere && isGone { apply(journal, late: true) }
+            if isThere && isGone { apply(journal, late: true, noticeDefaults: noticeDefaults) }
             forget()
         } catch {
             // The store couldn't be read: the note stays for the next time it opens.
@@ -138,7 +183,13 @@ enum PairedSave {
 
     private static func stored(_ key: String) -> String { defaults(for: key).string(forKey: key) ?? "" }
 
-    private static func apply(_ journal: Journal, late: Bool) {
+    private static func apply(_ journal: Journal, late: Bool, noticeDefaults: UserDefaults) {
+        switch journal.notice {
+        case .consume(let id): UnreadNotice.remove(id, defaults: noticeDefaults)
+        case .restore(let payment, let now): UnreadNotice.add(payment, now: now, defaults: noticeDefaults)
+        case .imported(let change): change.apply(defaults: noticeDefaults)
+        case nil: break
+        }
         for removal in journal.removals ?? [] {
             SetAside.forget(charge: removal.charge, row: removal.row, days: removal.days)
         }
@@ -151,7 +202,7 @@ enum PairedSave {
             if Store.syncsBudget, !late { BudgetSync.push(new, for: key) }
         }
         // iCloud may have moved on since: joined with what it has, never written over it.
-        if Store.syncsBudget, late { BudgetSync.rejoin(journal.values.keys) }
+        if Store.syncsBudget, late, !journal.values.isEmpty { BudgetSync.rejoin(journal.values.keys) }
     }
 
     private static func joined(_ key: String, _ current: String, with text: String) -> String {

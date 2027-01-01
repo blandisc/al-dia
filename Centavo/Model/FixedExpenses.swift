@@ -26,6 +26,9 @@ struct FixedPlan: Codable, Hashable, Identifiable {
     var counts: Bool? = nil
     /// When it was put on the list: it tells one set up again from the one taken away before it.
     var made: Date? = nil
+    /// Editing the price must not bring back a plan removed on another phone.
+    /// Only setting it up again changes `made`.
+    var edited: Date? = nil
 
     var value: Decimal { Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
     var repeatRule: RepeatRule { RepeatRule(stored: rule) }
@@ -84,6 +87,18 @@ struct FixedPlan: Codable, Hashable, Identifiable {
         removed[id.uuidString].map { $0 >= made ?? .distantPast } ?? false
     }
 
+    private func wins(over other: FixedPlan) -> Bool {
+        let mine = (made ?? .distantPast, edited ?? .distantPast)
+        let theirs = (other.made ?? .distantPast, other.edited ?? .distantPast)
+        if mine != theirs { return mine > theirs }
+        guard self != other else { return false }
+        // Same timestamp, including legacy records. Use the same order on both phones.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let left = try? encoder.encode(self), let right = try? encoder.encode(other) else { return false }
+        return right.lexicographicallyPrecedes(left)
+    }
+
     /// iCloud's list and this phone's as one, without what either took away: two phones that each
     /// changed theirs without a network left only one's list, or brought back one already gone.
     static func join(mine: String, remote: String, removed: [String: Date]) -> String {
@@ -92,7 +107,7 @@ struct FixedPlan: Codable, Hashable, Identifiable {
         var joined = theirs.filter { !$0.isGone(removed) }
         for plan in here {
             guard let same = joined.firstIndex(where: { $0.id == plan.id }) else { joined.append(plan); continue }
-            if plan.made ?? .distantPast > joined[same].made ?? .distantPast { joined[same] = plan }
+            if plan.wins(over: joined[same]) { joined[same] = plan }
         }
         return joined == theirs ? remote : encode(joined, keepingUnreadFrom: remote)
     }
@@ -106,8 +121,14 @@ struct FixedPlan: Codable, Hashable, Identifiable {
             var plan = plan
             if let same = old[plan.id], !anew {
                 plan.made = same.made
+                plan.edited = same.edited
+                if plan != same {
+                    plan.edited = max(now, (same.edited ?? same.made ?? .distantPast).addingTimeInterval(1))
+                }
             } else {
-                plan.made = max(now, removed[plan.id.uuidString]?.addingTimeInterval(1) ?? now)
+                let last = [removed[plan.id.uuidString], old[plan.id]?.made, plan.made].compactMap { $0 }.max()
+                plan.made = max(now, last?.addingTimeInterval(1) ?? now)
+                plan.edited = nil
             }
             return plan
         }
@@ -200,12 +221,10 @@ enum FixedOutlook {
 
     /// Its first charge is a charge too: the one that comes first.
     private static func comingThisMonth(of plan: FixedPlan, now: Date, calendar: Calendar) -> [Date] {
-        guard let end = calendar.dateInterval(of: .month, for: now)?.end else { return [] }
         let first = calendar.isDate(plan.firstDate, equalTo: now, toGranularity: .month) && plan.firstDate > now
             ? [plan.firstDate] : []
-        let later = RecurringSchedule.dates(rule: plan.repeatRule, anchor: plan.firstDate, day: plan.day,
-                                            after: plan.firstDate, through: end.addingTimeInterval(-1),
-                                            calendar: calendar)
-        return first + later.filter { $0 > now }
+        let later = RecurringSchedule.comingThisMonth(rule: plan.repeatRule, anchor: plan.firstDate, day: plan.day,
+                                                     after: plan.firstDate, now: now, calendar: calendar)
+        return first + later
     }
 }

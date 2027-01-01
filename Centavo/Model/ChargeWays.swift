@@ -90,7 +90,8 @@ enum ChargeWays {
     /// there on each of its days is owed, and none from before.
     private static func whenAsked(_ one: Subscription, calendar: Calendar) -> Date? {
         guard let chosen = one.chosen else { return nil }
-        return calendar.startOfDay(for: max(chosen, one.changed ?? chosen)).addingTimeInterval(-1)
+        // A later rename must not skip charges since resuming. Older cards only dated the whole edit.
+        return calendar.startOfDay(for: max(chosen, one.termsChanged ?? one.changed ?? chosen)).addingTimeInterval(-1)
     }
 
     private enum Recovery: Equatable { case resumed, onlyMoved(Set<String>), missing }

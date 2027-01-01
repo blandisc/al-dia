@@ -1,6 +1,182 @@
 {
   "sourceLanguage" : "es",
   "strings" : {
+    "Ahora dice %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It now shows %@."
+          }
+        }
+      }
+    },
+    "Antes decía %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It used to show %@."
+          }
+        }
+      }
+    },
+    "Ver el otro" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the other payment"
+          }
+        }
+      }
+    },
+    "Ver los otros %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the other %lld"
+          }
+        }
+      }
+    },
+    "Volver a los primeros" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the first payments"
+          }
+        }
+      }
+    },
+    "Pagaste y no quedó anotado" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payment not logged"
+          }
+        }
+      }
+    },
+    "Anotar los %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log %@"
+          }
+        }
+      }
+    },
+    "Anotar %@ en %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log %1$@ at %2$@"
+          }
+        }
+      }
+    },
+    "Revisar pago" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review payment"
+          }
+        }
+      }
+    },
+    "Revisar pago de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review payment for %@"
+          }
+        }
+      }
+    },
+    "Opciones de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options for %@"
+          }
+        }
+      }
+    },
+    "Se anotó dos veces" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Possible duplicate"
+          }
+        }
+      }
+    },
+    "Borrar el repetido" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the duplicate"
+          }
+        }
+      }
+    },
+    "Borrar el repetido de %@ en %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the duplicate %1$@ payment at %2$@"
+          }
+        }
+      }
+    },
+    "No es repetido" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not a duplicate"
+          }
+        }
+      }
+    },
+    "Revisa el pago del CSV" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review the CSV payment"
+          }
+        }
+      }
+    },
     "%@ abajo del tope del día" : {
       "comment" : "Hoy · boleto (one bar per day): day card",
       "extractionState" : "manual",
@@ -1676,7 +1852,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spendiem stops expecting its charges. It doesn’t cancel it with the company, and what you already paid stays."
+            "value" : "Spendiem will stop tracking this charge. This won’t cancel it with the provider. Past payments stay in your expenses."
           }
         }
       }
@@ -1842,7 +2018,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add what gets charged on its own and you’ll see here which day it comes and how much."
+            "value" : "Add a recurring charge to see how much is due and when."
           }
         }
       }
@@ -2358,7 +2534,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That way each payment comes in with where you made it."
+            "value" : "This lets Spendiem include the merchant’s name with each payment."
           }
         }
       }
@@ -7091,7 +7267,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The Spendiem action that saves each Wallet notification."
+            "value" : "This action logs purchases from Wallet notifications."
           }
         }
       }
@@ -10602,7 +10778,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It replaces everything on this iPhone, and on your other devices if they use Spendiem with iCloud."
+            "value" : "Restoring replaces your Spendiem data on this iPhone and on other devices that sync Spendiem with iCloud."
           }
         }
       }
@@ -11250,7 +11426,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last 30 days are kept, plus one per month."
+            "value" : "Spendiem keeps the 30 most recent daily backups and the last backup of each month."
           }
         }
       }
@@ -11502,7 +11678,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you have %@ left today, each of the %lld days left goes up %@."
+            "value" : "If you have %@ left today, your limit for each of the next %lld days goes up by %@."
           }
         }
       }
@@ -11526,7 +11702,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you have %@ left today, tomorrow goes up %@."
+            "value" : "If you have %@ left today, tomorrow’s limit goes up by %@."
           }
         }
       }
@@ -15345,7 +15521,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rent, electricity, the gym. Spendiem logs them on its own or recognizes them when your payment arrives, and sets aside what’s left of the month starting today."
+            "value" : "For recurring charges like rent, utilities, and gym memberships, Spendiem can log each charge automatically or match it to a payment. It sets aside money for the charges still due this month."
           }
         }
       }
@@ -15356,7 +15532,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rent, electricity, the gym. Spendiem logs them on its own or recognizes them when your payment arrives."
+            "value" : "For recurring charges like rent, utilities, and gym memberships, Spendiem can log each charge automatically or match it to a payment."
           }
         }
       }
@@ -16357,7 +16533,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saves a backup of all your data to your iCloud, or to the folder you chose."
+            "value" : "Backs up your expenses and settings to iCloud or the folder you chose."
           }
         }
       }
@@ -16585,7 +16761,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It runs by itself once a day, when you open the app. The last 30 days are kept, plus one per month."
+            "value" : "Spendiem tries to back up when you first open the app each day. It keeps the 30 most recent daily backups and the last backup of each month."
           }
         }
       }
@@ -17161,7 +17337,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud is downloading your expenses. As soon as it finishes, your backup is restored. If you leave this screen, it isn’t."
+            "value" : "iCloud is downloading your expenses. Stay on this screen to continue restoring your backup when the download finishes. Leaving cancels the restore."
           }
         }
       }
@@ -17281,7 +17457,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It brings your expenses and your settings; a copy of what you already entered here is kept. If not now, you’ll find it in Settings › Daily backup."
+            "value" : "Before restoring your expenses and settings, Spendiem saves a copy of what you’ve already entered in the app. You can also restore later in Settings › Daily backup."
           }
         }
       }
@@ -18949,7 +19125,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It runs when you open the app. It keeps the last 30 days and one per month."
+            "value" : "Open Spendiem each day so it can back up your data. It keeps the 30 most recent daily backups and the last backup of each month."
           }
         }
       }
@@ -20744,7 +20920,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Allow notifications. They arrive a day ahead. For yearly charges, it’s a week ahead or, if sooner, a day ahead or that morning."
+            "value" : "Allow notifications for reminders a day before each charge or a week before yearly charges. If you enable a yearly reminder later, it may arrive the day before or the morning the charge is due."
           }
         }
       }
@@ -21464,7 +21640,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For a pending payment in Today, tap “Add” instead of “+”."
+            "value" : "For pending payments in Today, tap “Log” or “Review payment” instead of “+”."
           }
         }
       }
@@ -21704,7 +21880,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yes, and expect %1$@ %2$@"
+            "value" : "Yes, use %1$@ %2$@"
           }
         }
       }
@@ -21716,7 +21892,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yes, but keep expecting %@"
+            "value" : "Yes, keep %@"
           }
         }
       }
@@ -21752,7 +21928,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The %1$@ stays in your expenses, not matched to %2$@."
+            "value" : "The %1$@ payment stays in your expenses. It won’t be linked to %2$@."
           }
         }
       }
@@ -21764,7 +21940,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Now you expect %1$@ %2$@"
+            "value" : "Spendiem now expects %1$@ %2$@"
           }
         }
       }
@@ -21776,7 +21952,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You still expect %@"
+            "value" : "Spendiem still expects %@"
           }
         }
       }
@@ -21788,7 +21964,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Go back to expecting %@"
+            "value" : "Switch back to %@"
           }
         }
       }

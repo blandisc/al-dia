@@ -278,4 +278,52 @@ final class SecondAuditDataTests: XCTestCase {
         XCTAssertEqual(DailyBackup.visibleName(".al-dia-2026-11-01.aldia.icloud"), "al-dia-2026-11-01.aldia")
         XCTAssertEqual(DailyBackup.visibleName("al-dia-2026-11-01.aldia"), "al-dia-2026-11-01.aldia")
     }
+
+    func testAnEditOrReplacementDuringSafetyCopyIsNoticed() throws {
+        let first = Expense(amount: 90, merchant: "Taxi", date: now)
+        context.insert(first)
+        context.insert(Expense(amount: 90, merchant: "Taxi", date: now))
+        try context.save()
+        let payload = try DailyBackup.snapshot(in: context, moneyContainer: nil)
+        first.countedAmount = 45
+        try context.save()
+        XCTAssertNotEqual(try DailyBackup.expensesMark(in: context), DailyBackup.mark(of: payload))
+        context.delete(first)
+        context.insert(Expense(amount: 90, merchant: "Cena", date: now))
+        try context.save()
+        XCTAssertNotEqual(try DailyBackup.expensesMark(in: context), DailyBackup.mark(of: payload))
+    }
+
+    func testTwoOfflinePlanEditsAgreeAndCannotReviveADeletion() throws {
+        let plan = FixedPlan(merchant: "Cine", amount: "100", currency: "MXN", firstDate: at(12, 22))
+        let base = FixedPlan.replacing([], with: [plan], removed: [:], now: at(10, 1)).list
+        func edit(_ amount: String, _ day: Int) -> [FixedPlan] {
+            var changed = plan
+            changed.amount = amount
+            return FixedPlan.replacing(base, with: [changed], removed: [:], now: at(10, day)).list
+        }
+        func join(_ a: [FixedPlan], _ b: [FixedPlan], _ gone: [String: Date] = [:]) -> [FixedPlan] {
+            FixedPlan.decode(FixedPlan.join(mine: FixedPlan.encode(a), remote: FixedPlan.encode(b), removed: gone))
+        }
+        let first = edit("200", 2), second = edit("150", 3)
+        XCTAssertEqual(join(second, base), second)
+        XCTAssertEqual(join(first, second), second)
+        XCTAssertEqual(join(second, first), second)
+        XCTAssertEqual(join(first, first), first)
+        let tied = edit("250", 2)
+        XCTAssertEqual(join(tied, first), join(first, tied))
+        let gone = FixedPlan.replacing(base, with: [], removed: [:], now: at(10, 2)).removed
+        XCTAssertTrue(join([], second, gone).isEmpty)
+        XCTAssertTrue(join(second, [], gone).isEmpty)
+        let restored = FixedPlan.replacing(second, with: base, removed: [:], anew: true, now: at(10, 1)).list
+        XCTAssertEqual(join(restored, second), restored)
+    }
+
+    func testAPlanRepeatingOneFractionBeforeMidnight() {
+        let first = at(1, 17, hour: 23).addingTimeInterval(3599.5)
+        let plan = FixedPlan(merchant: "Cine", amount: "100", currency: "MXN",
+                             rule: RepeatRule.weeks(2).stored, firstDate: first)
+        XCTAssertEqual(FixedOutlook.reserved(originals: [], plans: [plan], primary: "MXN",
+                                              now: at(1, 15), calendar: calendar), 200)
+    }
 }

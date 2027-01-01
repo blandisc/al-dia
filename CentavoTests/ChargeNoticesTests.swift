@@ -324,4 +324,18 @@ final class ChargeNoticesTests: XCTestCase {
         XCTAssertTrue(BudgetSync.keys.contains(ReminderChoice.key))
         XCTAssertNotNil(DailyBackup.Settings.current()[ReminderChoice.key])
     }
+
+    func testLongHistoryDoesNotCrowdOutFutureReminders() throws {
+        let start = at(1, 1, year: 2021)
+        let gym = Expense(amount: 500, currencyMarker: "MXN", merchant: "Gym", date: start)
+        gym.fixedID = "gym"
+        gym.repeatsMonthly = true
+        gym.repeatRule = RepeatRule.weeks(2).stored
+        gym.repeatsThrough = start
+        context.insert(gym)
+        try context.save()
+        ReminderBook.set("gym", to: true, at: start)
+        let first = try XCTUnwrap(notices(at: at(1, 1, year: 2027)).first)
+        XCTAssertEqual(first.fires, DateComponents(year: 2027, month: 1, day: 7, hour: 9))
+    }
 }

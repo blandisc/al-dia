@@ -75,6 +75,8 @@ extension Theme.Opacity {
 }
 
 extension Theme.Space {
+    /// Between the payment explanation and its primary action under today's figure.
+    static let paymentActionGap = s + xxs
     /// −10 pt. Pulls a 44 pt row into the air around it.
     static let tuck: CGFloat = -10
     /// The hero figure's line is taller than its digits (22 pt of air over them and 19 under, at

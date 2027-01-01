@@ -36,6 +36,40 @@ final class ExpenseRecorderTests: XCTestCase {
         try context.save()
     }
 
+    func testAnOutOfOrderNoticeDoesNotDisappearBehindALaterPurchase() throws {
+        let suite = "AvisoFueraDeOrden." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try record("$40", "Nube", at: now.addingTimeInterval(121))
+        UnreadNotice.note("Nube", always: true, justSaved: UnreadNotice.justSavedShops(in: context, now: now),
+                          now: now, defaults: defaults)
+        XCTAssertEqual(UnreadNotice.pending(now: now, defaults: defaults).map(\.text), ["Nube"])
+        XCTAssertEqual(try saved().map(\.amount), [40])
+        // Both ends of the two-minute pairing window are inclusive.
+        XCTAssertEqual(UnreadNotice.justSavedShops(in: context, now: now.addingTimeInterval(1)).count, 1)
+        XCTAssertEqual(UnreadNotice.justSavedShops(in: context, now: now.addingTimeInterval(241)).count, 1)
+        XCTAssertTrue(UnreadNotice.justSavedShops(in: context, now: now.addingTimeInterval(242)).isEmpty)
+    }
+
+    func testBalanceCannotSlipThroughWhenTheIntentPassesNoFigure() throws {
+        XCTAssertEqual(try record("Saldo disponible $900.00"), .unreadable)
+        XCTAssertTrue(try saved().isEmpty)
+    }
+
+    func testTwoDollarsAcrossMidnightKeepBothAndMarkOnlyTheSecond() throws {
+        let calendar = Calendar.current
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        _ = try record("$12,50 USD", "  ", at: midnight.addingTimeInterval(-1))
+        _ = try record("USD 12.50", nil, at: midnight)
+        let rows = try saved()
+        XCTAssertEqual(rows.map(\.merchant), [Expense.noMerchant, Expense.noMerchant])
+        XCTAssertEqual(rows.map(\.currencyMarker), ["USD", "USD"])
+        XCTAssertEqual(rows.map(\.maybeRepeated), [nil, true])
+        let month = MonthSummarizer.summarize(rows.map(\.asAmount), inMonthOf: midnight, primary: "MXN")
+        XCTAssertEqual(month.primary.amount, 0)
+        XCTAssertEqual(month.others.map(\.amount), [12.5])
+    }
+
     func testSavesAWalletPaymentWithEverythingItCame() throws {
         XCTAssertEqual(try record("$89.00"), .saved(merchant: "Oxxo"))
         let expense = try XCTUnwrap(saved().first)

@@ -141,4 +141,25 @@ final class UncountedExpenseTests: XCTestCase {
         let facts = MonthNote.facts([second, first], now: now, primary: "MXN", budget: nil)
         XCTAssertTrue(facts.contains { $0.kind == .doubleCharge }, "Dejó de avisar del cobro doble")
     }
+
+    func testWidgetCannotMoveAMonthOfExpensesAcrossTimeZones() throws {
+        let here = Calendar.current
+        let east = here.timeZone.secondsFromGMT() < 12 * 3600
+        let components = east ? DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 55)
+                              : DateComponents(year: 2027, month: 1, day: 1, hour: 0, minute: 5)
+        let now = try XCTUnwrap(here.date(from: components))
+        var there = here
+        there.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: (east ? 14 : -10) * 3600))
+        let meal = Expense(amount: 100, currencyMarker: "USD", merchant: "Cena", date: now)
+        meal.countedAmount = MoneyMath.cents(Decimal(100) / 3)
+        let other = Expense(amount: 100, currencyMarker: "MXN", merchant: "Cine", date: now)
+        let shot = TodayBudget.snapshot(budget: nil, rows: [meal, other], originals: [], plans: [],
+                                        primary: "USD", month: now, now: now, history: "", subscriptions: [])
+        let saved = try XCTUnwrap(WidgetSnapshot.decode(shot.encoded()))
+        XCTAssertEqual(saved.month(at: now, calendar: here).spent, Decimal(3333) / 100)
+        let later = now.addingTimeInterval(60)
+        XCTAssertNil(saved.pace(at: later, calendar: there))
+        XCTAssertEqual(saved.month(at: later, calendar: there).spent, 0)
+        XCTAssertEqual(saved.month(at: later, calendar: there).spentToday, 0)
+    }
 }

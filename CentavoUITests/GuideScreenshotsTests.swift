@@ -177,7 +177,7 @@ final class GuideScreenshotsTests: XCTestCase {
     func testRecorrerLaAutomatizacion() {
         // Like someone who just installed it: Spendiem opened once, so Atajos knows its actions.
         let spendiem = XCUIApplication()
-        spendiem.launchArguments = ["-AppleLanguages", words.languages[0], "-AppleLocale", words.locale, "-centavo-empty"]
+        spendiem.launchArguments = ["-AppleLanguages", words.languages[0], "-AppleLocale", words.locale, "-centavo-empty", "-monthlyBudget", ""]
         spendiem.launch()
         // Long enough for iOS to hand Atajos the app's actions: with 3 s on a busy Mac the
         // search for «Registrar aviso» came back empty (local run, 2026-11-18).

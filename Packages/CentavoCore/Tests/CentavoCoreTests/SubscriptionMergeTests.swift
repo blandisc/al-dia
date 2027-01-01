@@ -29,6 +29,104 @@ import Testing
         return Subscription.decode(merged).sorted { $0.name < $1.name }
     }
 
+    @Test func aLegacyAnswerKeepsItsOwnDateWhenCarriedIntoANewerList() throws {
+        var old = sub("A")
+        old.changed = at(2)
+        old.skip(at(1))
+        var without = sub("A")
+        without.id = old.id
+        without.changed = at(9)
+        let joined = try #require(both([old], [without]).first)
+        let cleared = edited(old, at(5)) { $0.clearMark(at(1)) }
+        let final = try #require(both([joined], [cleared]).first)
+        #expect(final.isUnsaid(at(1)))
+    }
+
+    @Test func restoringBeforeASkipDoesNotImportTheSkipAgain() throws {
+        let initial = sub("A")
+        let later = edited(initial, at(3)) { $0.skip(at(1)) }
+        let there = Subscription.encode([later])
+        let back = SubscriptionMerge.restoring(Subscription.encode([initial]), over: there, now: at(4))
+        let restored = try #require(Subscription.decode(back).first)
+        let joined = try #require(both([restored], [later]).first)
+        #expect(joined.isUnsaid(at(1)))
+        let window = DateInterval(start: at(1), end: at(5))
+        let charges = SubscriptionCharges.resolve([joined], payments: [], covering: window, in: window, now: at(5))
+        #expect(SubscriptionCharges.pending(charges, in: "MXN") == 100)
+    }
+
+    @Test func aPaymentUnderAnotherNameStaysRecognizableAfterAnOfflineEdit() throws {
+        let initial = sub("A")
+        let paid = SubscriptionPayment(index: 0, date: at(1), amount: 100, currency: "MXN", merchant: "B")
+        let answer = edited(initial, at(3)) { $0.join(paid, to: at(1)) }
+        for day in [2, 4] {
+            let renamed = edited(initial, at(day)) { $0.rename(to: "C") }
+            let joined = try #require(both([renamed], [answer]).first)
+            #expect(joined.recognizes("A"))
+            #expect(joined.recognizes("B"))
+            let next = Calendar.current.date(byAdding: .month, value: 1, to: at(1))!
+            let payment = SubscriptionPayment(index: 0, date: next, amount: 100, currency: "MXN", merchant: "B")
+            let window = DateInterval(start: next, duration: 86400)
+            let charges = SubscriptionCharges.resolve([joined], payments: [payment], covering: window, in: window, now: next)
+            #expect(charges.first?.isPaid == true)
+        }
+    }
+
+    @Test func editingInThePreviousVersionDoesNotLeaveAnOldPriceDate() throws {
+        var initial = sub("A")
+        initial.stamp(since: nil, now: at(1))
+        // LenientList in the previous app preserves unknown top-level keys as-is.
+        var previous = initial
+        previous.changed = at(4)
+        previous.terms[0].amount = "80"
+        let reread = try #require(Subscription.decode(Subscription.encode([previous])).first)
+        #expect((reread.termsChanged ?? reread.changed) == at(4))
+        let other = edited(initial, at(2)) { $0.terms[0].amount = "120" }
+        let joined = try #require(both([other], [previous]).first)
+        #expect(joined.current.value == 80)
+
+        previous = initial
+        previous.color = 3
+        previous.changed = at(4)
+        let recolored = try #require(both([other], [previous]).first)
+        #expect(recolored.current.value == 120)
+        #expect(recolored.color == 3)
+        #expect(recolored.termsChanged == at(2))
+        #expect(Subscription.decode(Subscription.encode([previous])).first?.termsChanged == at(1))
+
+        previous = initial
+        previous.terms[0].amount = "80"
+        previous.changed = at(4)
+        let renamed = edited(initial, at(2)) { $0.rename(to: "B") }
+        let discounted = try #require(both([renamed], [previous]).first)
+        #expect(discounted.name == "B")
+        #expect(discounted.current.value == 80)
+    }
+
+    @Test func simultaneousEditsSettleEvenForACardOnlyReader() throws {
+        var initial = sub("A")
+        initial.stamp(since: nil, now: at(1))
+        let recolored = edited(initial, at(3)) { $0.color = 0 }
+        let price = edited(initial, at(3)) { $0.terms[0].amount = "80" }
+        let joined = try #require(both([recolored], [price]).first)
+        #expect(joined.color == 0)
+        #expect(joined.current.value == 80)
+        // An older reader breaks ties on the whole card and would prefer color 1.
+        #expect(try #require(joined.changed) > at(3))
+        #expect(joined.termsChanged == at(3))
+    }
+
+    @Test func simultaneousLegacyAndDatedAnswersSettleOnTheFirstMerge() {
+        var initial = sub("A")
+        initial.stamp(since: nil, now: at(1))
+        let skipped = edited(initial, at(2)) { $0.skip(at(1)) }
+        var previous = initial
+        previous.join(.init(index: 0, date: at(1), amount: 100, currency: "MXN", merchant: "C"), to: at(1))
+        previous.changed = at(2)
+        let joined = both([skipped], [previous])
+        #expect(joined.first?.isUnsaid(at(1)) == false)
+    }
+
     /// Both changed how it is noted in the same second, each with its own mark: they answered each other forever.
     @Test func theSameSecondWithAnotherMarkIsSettled() {
         let text = { (date: String) in

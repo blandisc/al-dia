@@ -17,9 +17,16 @@ enum MonthNote {
         let since = Self.since(now)
         let records = expenses.lazy.filter { $0.date >= since }.map {
             // By Wallet's name, so two branches stay two; said by the readable one.
-            SpendingRecord(amount: $0.amount, currencyMarker: $0.currencyMarker, merchant: $0.merchant,
-                           displayName: $0.displayName, category: $0.category, date: $0.date,
-                           isFixed: $0.isFixed, counted: $0.counted)
+            var record = SpendingRecord(amount: $0.amount, currencyMarker: $0.currencyMarker, merchant: $0.merchant,
+                                        displayName: $0.displayName, category: $0.category, date: $0.date,
+                                        isFixed: $0.isFixed, counted: $0.counted)
+            if record.isDoubleChargeCandidate(now: now), $0.cameFromWallet {
+                let handled = $0.maybeRepeated == false || PaymentCorrections.canRemove($0, now: now)
+                record.capture = RecentCapture(amount: record.amount, merchant: record.merchant, card: $0.card,
+                                               date: record.date, currency: record.currencyMarker,
+                                               fromNotice: $0.rawNotice != nil, markedRepeated: handled)
+            }
+            return record
         }
         return SpendingFacts.detect(Array(records), now: now, primary: primary, budget: budget,
                                     reserved: reserved, money: { formatMoney($0, isoCode: primary, label: primary) })

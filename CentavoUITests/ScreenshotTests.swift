@@ -13,7 +13,7 @@ final class ScreenshotTests: XCTestCase {
         let app = XCUIApplication()
         var arguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX"]
         arguments += [demo ? "-centavo-demo" : "-centavo-empty"]
-        if budget { arguments += ["-monthlyBudget", "8000"] }
+        if !extra.contains("-monthlyBudget") { arguments += ["-monthlyBudget", budget ? "8000" : ""] }
         XCUIDevice.shared.appearance = .dark
         app.launchArguments = arguments + extra
         app.launch()
@@ -123,7 +123,15 @@ final class ScreenshotTests: XCTestCase {
     func testReportarAlgo() {
         for (size, name) in [([], "normal"),
                              (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "grande")] as [([String], String)] {
-            let app = launch(["-centavo-pendientes"] + size)
+            // Con presupuesto, desde los tres puntos de cada pago (FS-1, 31 dic 2026).
+            let budgeted = launch(["-centavo-pendientes"] + size)
+            let more = budgeted.descendants(matching: .any)["opciones-pago"].firstMatch
+            revealOnHome(more, in: budgeted).tap()
+            XCTAssertTrue(budgeted.buttons["pendientes-reportar"].waitForExistence(timeout: 5), "El menú del pago no deja reportarlo (\(name))")
+            snap("33-reportar-menu-pago-\(name)")
+            budgeted.terminate()
+            // Sin presupuesto, al pie de la lista.
+            let app = launch(["-centavo-pendientes"] + size, budget: false)
             let notice = app.descendants(matching: .any)["pagos-pendientes"].firstMatch
             for _ in 0..<8 where !(notice.waitForExistence(timeout: 1) && notice.isHittable) { app.swipeUp(velocity: .slow) }
             notice.tap()
@@ -200,7 +208,7 @@ final class ScreenshotTests: XCTestCase {
         for page in 0...4 {
             let app = XCUIApplication()
             XCUIDevice.shared.appearance = .dark
-            app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+            app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty", "-monthlyBudget", "",
                                    "-centavo-onboarding", "-centavo-bienvenida-pagina", "\(page)",
                                    "-centavo-bienvenida-ejemplo", "-centavo-dibujos-quietos"]
             app.launch()

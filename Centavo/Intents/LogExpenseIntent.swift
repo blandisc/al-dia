@@ -42,7 +42,7 @@ struct LogExpenseIntent: AppIntent {
         // that reads, as a payment to write down; without one, as a notice that didn't read.
         func keepUnsaved() {
             if let figure, figure.amount.value != 0 {
-                UnreadNotice.noteUnsaved(amount: figure.text, merchant: merchant, card: card)
+                UnreadNotice.noteUnsaved(amount: figure.text, merchant: merchant, card: card, walletAmount: figure.amount)
             } else {
                 UnreadNotice.note(amount, always: true, merchant: merchant, card: card)
             }

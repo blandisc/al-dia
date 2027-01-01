@@ -44,7 +44,7 @@ enum TodayBudget {
             reserved: reserved, slices: WidgetSnapshot.slices(summary.categories, color: colors.categoryIndex),
             mode: mode, days: dailyVariable(rows.filter { !isFixed($0) }, month: month, primary: primary,
                                            through: isCurrent ? now : MonthNavigator.closingMoment(of: month)),
-            startDay: isCurrent && terms.startDay > 1 ? terms.startDay : nil)
+            startDay: isCurrent && terms.startDay > 1 ? terms.startDay : nil, writtenIn: Calendar.current.timeZone)
         // Only to say what it is («ver cuenta», Siri): the sums above already have it.
         let paid = rows.filter { !$0.isFixed && charges.paid.contains($0.persistentModelID) }.map(\.asAmount)
         let paidTotal = MonthSummarizer.summarize(paid, inMonthOf: month, primary: primary).primary.amount

@@ -38,4 +38,14 @@ final class HomeLayoutTests: XCTestCase {
             XCTAssertFalse(HomeLayout(window: window, row: row, navigation: title, bars: [], plus: add).fits)
         }
     }
+
+    /// «Algo no se anotó bien» sat behind the magnifying glass and the tap opened nothing (2027-01-01).
+    func testRowBehindSearchDoesNotFit() {
+        let window = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let add = CGRect(x: 331, y: 803, width: 38, height: 38), search = CGRect(x: 33, y: 803, width: 38, height: 38)
+        let row = CGRect(x: 40, y: 790, width: 194, height: 44)
+        XCTAssertFalse(HomeLayout(window: window, row: row, navigation: nil, bars: [window], plus: add, search: search).fits)
+        XCTAssertTrue(HomeLayout(window: window, row: row.offsetBy(dx: 0, dy: -60), navigation: nil, bars: [window], plus: add,
+                                 search: search).fits)
+    }
 }

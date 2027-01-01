@@ -53,7 +53,8 @@ public struct WalletNotice: Equatable, Sendable {
         // A balance next to a charge is ambiguous, even on a separate line.
         let prices = lines.indices.filter { CaptureText.amount(in: lines[$0])?.currencyMarker != nil }
         guard prices.count == 1, let index = prices.first,
-              let (figure, amount) = CaptureText.figure(in: lines[index]) else { return nil }
+              let (figure, amount) = CaptureText.figure(in: lines[index]),
+              !isBalance(lines[...index].joined(separator: "\n"), figure: figure) else { return nil }
         // With a priced shop set aside, a balance left alone is not the charge.
         if pricedShop != nil {
             let left = words(TextFold.fold(lines[index]))
@@ -251,10 +252,21 @@ public struct WalletNotice: Equatable, Sendable {
         return isMoneyIn(folded) || isDeclined(folded)
     }
 
+    /// A balance may be the only legible figure in a damaged notice. Leave it
+    /// for review. Match the label, not a word in a merchant like New Balance.
+    private static func isBalance(_ text: String, figure: String) -> Bool {
+        guard let range = text.range(of: figure) else { return false }
+        let prefix = text[..<range.lowerBound].split(whereSeparator: \.isNewline).last ?? ""
+        let label = words(TextFold.fold(String(prefix)))
+        return ["saldo", "saldo disponible", "saldo actual", "balance", "available balance",
+                "current balance", "balance available", "disponible", "available"].contains { label == words($0) }
+    }
+
     /// When «Importe» receives a whole transaction, a positive figure can still
     /// describe a refund. A bare figure already has the sign Wallet sent.
     public static func transactionFigure(_ text: String) -> (text: String, amount: ParsedAmount)? {
-        guard !isNonPayment(text), let figure = CaptureText.figure(in: text) else { return nil }
+        guard !isNonPayment(text), let figure = CaptureText.figure(in: text),
+              !isBalance(text, figure: figure.text) else { return nil }
         guard figure.amount.value > 0, refund(in: TextFold.fold(text)) else { return figure }
         return ("-" + figure.text, ParsedAmount(value: -figure.amount.value,
                                                 currencyMarker: figure.amount.currencyMarker))

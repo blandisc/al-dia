@@ -31,11 +31,12 @@ extension XCTestCase {
 
     fileprivate func homeLayout(of element: XCUIElement, in app: XCUIApplication) -> HomeLayout {
         let plus = addExpenseButton(in: app)
+        let search = app.buttons.matching(NSPredicate(format: "label == 'Buscar' OR label == 'Search'")).firstMatch
         let nav = app.navigationBars.firstMatch
         let bars = [app.tabBars.firstMatch, app.toolbars.firstMatch]
         return HomeLayout(window: app.windows.firstMatch.frame, row: element.exists ? element.frame : .zero,
                           navigation: nav.exists ? nav.frame : nil, bars: bars.compactMap { $0.exists ? $0.frame : nil },
-                          plus: plus.exists ? plus.frame : nil)
+                          plus: plus.exists ? plus.frame : nil, search: search.exists ? search.frame : nil)
     }
 
     /// On «Hoy», XCTest still calls a button behind the glass hittable. Drag from the list
@@ -122,7 +123,9 @@ final class FlowTests: XCTestCase {
         var arguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX",
                          "-centavo-sin-animaciones"]
         arguments += [demo ? "-centavo-demo" : "-centavo-empty"]
-        if budget { arguments += ["-monthlyBudget", "8000"] }
+        if !extra.contains("-monthlyBudget") { arguments += ["-monthlyBudget", budget ? "8000" : ""] }
+        // A swipe inside «···» can pick «Ver como», and the simulator keeps it for every test after (2027-01-01).
+        if !extra.contains("-whereItGoesStyle") { arguments += ["-whereItGoesStyle", "bar"] }
         if ProcessInfo.processInfo.environment["CENTAVO_ANIMA"] != nil { arguments.removeAll { $0 == "-centavo-sin-animaciones" } }
         app.launchArguments = arguments + extra
         // Another hour of the day, for what depends on it: `TEST_RUNNER_CENTAVO_ZONA=Asia/Tokyo`.
@@ -395,7 +398,7 @@ final class FlowTests: XCTestCase {
     /// (fourth QA round, 2026-11-19).
     func testListoNoRepiteElPaso() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty", "-monthlyBudget", "",
                                "-centavo-onboarding", "-centavo-bienvenida-pagina", "4", "-centavo-dibujos-quietos"]
         app.launch()
         require(app.buttons["bienvenida-guia"], "No abrió «Listo»")
@@ -545,7 +548,7 @@ final class FlowTests: XCTestCase {
     func testConRegionDeEstadosUnidosSumaEnPesos() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "en_US",
-                               "-centavo-sin-animaciones", "-centavo-demo"]
+                               "-centavo-sin-animaciones", "-centavo-demo", "-monthlyBudget", ""]
         app.launch()
         let total = require(app.staticTexts["total-mes"], "No abrió", timeout: 20)
         XCTAssertTrue(total.label.hasPrefix("$"), "El total dice \(total.label)")
@@ -839,7 +842,7 @@ final class FlowTests: XCTestCase {
     /// «Ver cuenta» opens and closes, and what is under it ends where it was (CU2, 2026-12-24).
     func testVerCuentaAbreYCierraEnSuLugar() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-demo", "-monthlyBudget", "8000"]
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-demo", "-monthlyBudget", "8000", "-whereItGoesStyle", "bar"]
         app.launch()
         let button = require(app.buttons["ver-cuenta"], "No está «ver cuenta»", timeout: 20)
         sleep(3)
@@ -1076,7 +1079,10 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(require(outcome, "No dice qué quedó").label.contains("Sigues esperando $249"), outcome.label)
         snap("subio-seguir")
         app.buttons["hoja-cancelar"].firstMatch.tap()
-        let after = require(app.buttons["renglon-Cine Norte"].firstMatch, "Se fue de «Cobros»")
+        // Ya contestado, espera su siguiente fecha: con los del mes que viene, abajo, y la lista solo arma los renglones que se ven.
+        let after = app.buttons["renglon-Cine Norte"].firstMatch
+        for _ in 0..<8 where !(after.waitForExistence(timeout: 1) && after.isHittable) { app.swipeUp(velocity: .slow) }
+        require(after, "Se fue de «Cobros»")
         XCTAssertTrue(after.label.contains("$249") && !after.label.contains("más"), after.label)
         snap("subio-cobros-despues")
     }
@@ -1167,6 +1173,7 @@ final class FlowTests: XCTestCase {
         row.tap()
         let bought = require(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'candidato-'")).firstMatch, "No pregunta por el pago")
         XCTAssertFalse(bought.label.contains("más"), bought.label)
+        XCTAssertTrue(bought.label.contains("Sigues esperando $249"), bought.label)
         XCTAssertFalse(app.buttons["esperar-nuevo"].exists, "Propone esperar lo que costó una compra")
         require(app.buttons["anotar-cobro"], "Falta «Anotar $249»")
         snap("duda-revisar")
@@ -1657,6 +1664,7 @@ final class FlowTests: XCTestCase {
 
     func testFijarYQuitarElPresupuesto() {
         let app = launch(demo: true)
+        require(app.staticTexts["total-mes"], "La demo heredó un presupuesto")
         app.buttons["Boleto"].tap()
         require(app.buttons["fijar-presupuesto"], "No ofrece fijar el presupuesto").tap()
         let field = require(app.textFields["presupuesto-monto"], "No abrió la hoja del presupuesto")
@@ -1782,7 +1790,7 @@ final class FlowTests: XCTestCase {
     func testLaPrimeraVezDejaTodoListo() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX",
-                               "-centavo-empty", "-centavo-onboarding"]
+                               "-centavo-empty", "-monthlyBudget", "", "-centavo-onboarding", "-centavo-mediodia"]
         app.launch()
         let next = require(app.buttons["bienvenida-siguiente"], "No apareció la bienvenida", timeout: 20)
         snap("bienvenida-1")
@@ -1864,7 +1872,7 @@ final class FlowTests: XCTestCase {
 
     func testQuitarUnCobroDeLaBienvenidaPermiteConservarlo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty", "-monthlyBudget", "",
                                "-centavo-onboarding", "-centavo-bienvenida-pagina", "2",
                                "-centavo-bienvenida-ejemplo", "-centavo-sin-animaciones"]
         app.launch()
@@ -1884,7 +1892,7 @@ final class FlowTests: XCTestCase {
     func testOmitirPasaPorListo() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones",
-                               "-centavo-empty", "-centavo-onboarding"]
+                               "-centavo-empty", "-monthlyBudget", "", "-centavo-onboarding"]
         app.launch()
         require(app.buttons["bienvenida-omitir"], "No está «Ahora no»", timeout: 20).tap()
         require(app.buttons["bienvenida-guia"], "«Ahora no» no pasó por el final")
@@ -1895,7 +1903,7 @@ final class FlowTests: XCTestCase {
     func testSinBienvenidaSiYaHayGastos() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX",
-                               "-centavo-demo", "-centavo-onboarding"]
+                               "-centavo-demo", "-centavo-onboarding", "-monthlyBudget", ""]
         app.launch()
         require(app.buttons["Anotar gasto"], "La pantalla principal no abrió", timeout: 20)
         XCTAssertFalse(app.buttons["bienvenida-siguiente"].exists, "Mostró la bienvenida con gastos")
@@ -2336,7 +2344,7 @@ final class FlowTests: XCTestCase {
                                    ("accesibilidad", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
                 let app = XCUIApplication()
                 app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language.replacingOccurrences(of: "-", with: "_"),
-                                       "-centavo-empty", "-centavo-onboarding", "-centavo-dibujos-quietos"] + extra
+                                       "-centavo-empty", "-monthlyBudget", "", "-centavo-onboarding", "-centavo-dibujos-quietos"] + extra
                 app.launch()
                 let head = require(app.staticTexts[title].firstMatch, "No está el título (\(language), \(state))", timeout: 20)
                 let text = require(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", line)).firstMatch,
@@ -2726,7 +2734,7 @@ final class FlowTests: XCTestCase {
 
     func testUnArchivoAusenteOfreceLaGuiaManual() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty", "-monthlyBudget", "",
                                "-centavo-atajo", "-centavo-atajo-sin-archivo", "-centavo-sin-animaciones"]
         app.launch()
         require(app.buttons["guia-siguiente"], "Sin archivo debe abrir la guía de ocho pasos", timeout: 20)
@@ -2822,7 +2830,7 @@ final class FlowTests: XCTestCase {
     private func guideOnStepOne(_ language: String, _ locale: String, _ extra: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-centavo-sin-animaciones",
-                               "-centavo-empty", "-centavo-guia-paso", "0"] + extra
+                               "-centavo-empty", "-monthlyBudget", "", "-centavo-guia-paso", "0"] + extra
         app.launch()
         return app
     }
@@ -3154,7 +3162,7 @@ final class FlowTests: XCTestCase {
     func testLaBienvenidaLlevaALaGuia() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones",
-                               "-centavo-empty", "-centavo-onboarding", "-centavo-bienvenida-pagina", "3"]
+                               "-centavo-empty", "-monthlyBudget", "", "-centavo-onboarding", "-centavo-bienvenida-pagina", "3"]
         app.launch()
         require(app.buttons["bienvenida-configurar"], "No está «Conectar Wallet» en la bienvenida", timeout: 20).tap()
         let guide = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["guia-siguiente", "atajo-agregar"])).firstMatch
@@ -3169,7 +3177,7 @@ final class FlowTests: XCTestCase {
     func testTutorialDesdeLaBienvenida() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones",
-                               "-centavo-empty", "-centavo-onboarding", "-centavo-bienvenida-pagina", "4"]
+                               "-centavo-empty", "-monthlyBudget", "", "-centavo-onboarding", "-centavo-bienvenida-pagina", "4"]
         app.launch()
         let link = require(app.buttons["bienvenida-guia"], "No está la guía al final de la bienvenida", timeout: 20)
         XCTAssertEqual(link.label, "Cómo usar Spendiem")
@@ -3182,7 +3190,7 @@ final class FlowTests: XCTestCase {
 
     func testTutorialRespaldoConLetraMaximaEnIngles() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-centavo-empty",
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-centavo-empty", "-monthlyBudget", "",
                                "-centavo-abrir", "guia", "-centavo-tema", "respaldo", "-centavo-sin-animaciones",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
@@ -3349,7 +3357,7 @@ final class AccessibilityAuditTests: XCTestCase {
         }
         for (page, identifier) in [(3, "bienvenida-despues"), (4, "bienvenida-guia")] {
             let app = XCUIApplication()
-            app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty",
+            app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-empty", "-monthlyBudget", "",
                                    "-centavo-onboarding", "-centavo-bienvenida-pagina", "\(page)",
                                    "-centavo-dibujos-quietos"]
             app.launch()

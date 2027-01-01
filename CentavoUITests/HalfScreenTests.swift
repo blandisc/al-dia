@@ -17,6 +17,27 @@ final class HalfScreenTests: XCTestCase {
         try XCTSkipIf(side.isEmpty, "Se pide con CENTAVO_MITAD")
     }
 
+    func testCorregirAlPartirLaPantalla() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX",
+                               "-centavo-sin-animaciones", "-centavo-demo", "-centavo-fs1"]
+        app.launch()
+        XCTAssertTrue(app.buttons["anotar-faltante"].waitForExistence(timeout: 20))
+        whole(app)
+        checkHome(app, "pagos-entera")
+        app.buttons["anotar-faltante"].tap()
+        if side != "entera" {
+            halve()
+            XCTAssertLessThan(app.windows.firstMatch.frame.width, 500)
+        }
+        checkHome(app, "pagos-mitad")
+        XCTAssertTrue(app.buttons["deshacer-correccion"].exists)
+        app.buttons["borrar-repetido"].tap()
+        XCTAssertTrue(app.staticTexts["cifra-anterior"].waitForExistence(timeout: 10))
+        app.buttons["deshacer-correccion"].tap()
+        XCTAssertTrue(app.buttons["borrar-repetido"].waitForExistence(timeout: 10))
+    }
+
     func testNadaSeCortaNiQuedaBajoLosBotones() throws {
         let app = open()
         // Left in half by the last run, on the side asked for: enough to look at the sheets again.
@@ -215,7 +236,7 @@ final class HalfScreenTests: XCTestCase {
 
     private func open() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones", "-centavo-demo", "-centavo-cobros"]
+        app.launchArguments = ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX", "-centavo-sin-animaciones", "-centavo-demo", "-centavo-cobros", "-monthlyBudget", "8000"]
             + (env["CENTAVO_LETRA"] == nil ? [] : ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         app.launch()
         XCTAssertTrue(app.buttons["Anotar gasto"].waitForExistence(timeout: 20), "La pantalla principal no abrió")

@@ -16,6 +16,9 @@ public struct SubscriptionCharge: Hashable, Sendable {
     /// The day it was meant to come.
     public let due: Date
     public let state: State
+    /// A possible payment is still being reviewed for this earlier due date.
+    /// Keep reserving this charge, but don't offer to write it again.
+    public internal(set) var reviewFirst: Date?
     /// What was paid; what is expected while it isn't.
     public let amount: Decimal
     public let currency: String
@@ -88,8 +91,12 @@ public enum SubscriptionCharges {
             }
         }
         dues.sort { ($0.date, $0.subscription.id.uuidString) < ($1.date, $1.subscription.id.uuidString) }
+        // The store fetch is half-open. Midnight at the end belongs to the next fetch.
+        func covered(_ date: Date) -> Bool { date >= covering.start && date < covering.end }
         let joinable = payments.filter { $0.amount > 0 }
-        let charges = joinable.filter { !$0.isFixed }
+        // A long weekly history can cover hundreds of dues and thousands of
+        // expenses. Keep the original order within each day for tied payments.
+        let byDay = Dictionary(grouping: joinable.filter { !$0.isFixed }) { calendar.startOfDay(for: $0.date) }
         var used = Set<Int>()
 
         // Each its very own first: of two alike, the first one found was the other's, and what was asked of one was
@@ -108,8 +115,9 @@ public enum SubscriptionCharges {
         for (isOwn, isExact) in [(true, true), (true, false), (false, true), (false, false)] {
             for index in dues.indices where dues[index].state == nil {
                 guard let said = dues[index].mark?.payment else { continue }
-                // Its own was deleted: what is left near it is its twin's.
-                if dues[index].mark?.deleted != nil, covering.contains(said.date) { continue }
+                // Its own was deleted: what is left near it is its twin's. An explicit deletion
+                // still counts outside the fetch, where an absent payment alone proves nothing.
+                if dues[index].mark?.deleted != nil { continue }
                 let id = dues[index].subscription.id.uuidString
                 func apart(_ payment: SubscriptionPayment) -> TimeInterval { abs(payment.date.timeIntervalSince(said.date)) }
                 let near = alike[index].filter {
@@ -124,7 +132,7 @@ public enum SubscriptionCharges {
                 if let payment = near.min(by: { rank($0) < rank($1) }) {
                     used.insert(payment.index)
                     dues[index].state = .paid(payment)
-                } else if !isOwn, !isExact, !covering.contains(said.date) {
+                } else if !isOwn, !isExact, !covered(said.date) {
                     dues[index].state = .paid(nil)
                 }
             }
@@ -138,8 +146,8 @@ public enum SubscriptionCharges {
         let open = dues.indices.filter { dues[$0].state == nil }
         for index in open.filter({ dues[$0].mark?.deleted == nil }) + open.filter({ dues[$0].mark?.deleted != nil }) {
             let due = dues[index]
-            guard let payment = charges.first(where: {
-                !used.contains($0.index) && calendar.isDate($0.date, inSameDayAs: due.date)
+            guard let payment = byDay[calendar.startOfDay(for: due.date)]?.first(where: {
+                !used.contains($0.index)
                     && $0.currency == due.terms.currency && (due.terms.estimated || $0.amount == due.terms.value)
                     && due.subscription.recognizes($0.merchant) && !rejected(due, $0)
             }) else { continue }
@@ -148,16 +156,26 @@ public enum SubscriptionCharges {
         }
         let today = calendar.startOfDay(for: now)
         // Halfway between two charges of one, both asked about the same payment: only the first does, it may have come
-        // late (2026-12-31). How far from its day each one asked about was.
-        var asked: [UUID: [Int: Int]] = [:]
-        func isAsked(_ payment: SubscriptionPayment, before due: Due) -> Bool {
-            guard let before = asked[due.subscription.id]?[payment.index] else { return false }
-            return before <= days(from: due.date, to: payment.date, calendar: calendar)
-        }
+        // late (2026-12-31). Remember which day asked so the second can point back to it.
+        var asked: [UUID: [Int: Date]] = [:]
         return dues.map { due in
+            var earlier: Date?
             let state = due.state ?? {
-                let likely = likely(for: due.subscription, due.date, due.terms, calendar: calendar,
-                                    among: charges.filter { !used.contains($0.index) && !rejected(due, $0) && !isAsked($0, before: due) })
+                let distance = span(of: due.terms.repeatRule)
+                let start = calendar.startOfDay(for: due.date)
+                let nearby = (-distance...distance).flatMap { offset -> [SubscriptionPayment] in
+                    guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { return [] }
+                    return byDay[calendar.startOfDay(for: day)] ?? []
+                }
+                let candidates = likely(for: due.subscription, due.date, due.terms, calendar: calendar,
+                                        among: nearby.filter { !used.contains($0.index) && !rejected(due, $0) })
+                let likely = candidates.filter { payment in
+                    guard let prior = asked[due.subscription.id]?[payment.index],
+                          days(from: prior, to: payment.date, calendar: calendar) <= days(from: due.date, to: payment.date, calendar: calendar)
+                    else { return true }
+                    earlier = prior
+                    return false
+                }
                 if due.date < today { return .ask(likely) }
                 // Not past its day yet: only one that carries its name, or that very day its amount
                 // under another one. Not asked, it was spent and set apart at once until tomorrow.
@@ -167,7 +185,7 @@ public enum SubscriptionCharges {
                 return early.isEmpty ? .next : .ask(early)
             }()
             if case .ask(let likely) = state {
-                for payment in likely { asked[due.subscription.id, default: [:]][payment.index] = days(from: due.date, to: payment.date, calendar: calendar) }
+                for payment in likely { asked[due.subscription.id, default: [:]][payment.index] = due.date }
             }
             var amount = due.terms.value
             var paid = false
@@ -177,7 +195,7 @@ public enum SubscriptionCharges {
                 paidCurrency = payment?.currency
                 amount = payment?.amount ?? due.mark?.payment.flatMap { Decimal(string: $0.amount) } ?? amount
             }
-            return SubscriptionCharge(subscription: due.subscription.id, due: due.date, state: state, amount: amount,
+            return SubscriptionCharge(subscription: due.subscription.id, due: due.date, state: state, reviewFirst: earlier, amount: amount,
                                       currency: paidCurrency ?? due.terms.currency, isEstimated: due.terms.estimated && !paid,
                                       isCounted: due.subscription.counts != false)
         }

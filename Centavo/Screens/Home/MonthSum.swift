@@ -66,6 +66,9 @@ struct MonthSum: View {
                 }
                 sumLine("÷ Días que faltan", "\(pace.daysLeft)")
                 sumLine("= Para hoy", wholeMoney(sum.forToday))
+                if sum.heldBack > 0 {
+                    sumLine("− Ya no queda en el mes", wholeMoney(sum.heldBack))
+                }
                 if sum.variableToday != 0 {
                     sumLine(todayLabel, wholeMoney(sum.variableToday.magnitude))
                 }

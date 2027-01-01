@@ -3,6 +3,21 @@ import Testing
 @testable import CentavoCore
 
 @Suite struct CaptureTextTests {
+    @Test(arguments: ["Compra en Tienda ($40.00 MXN)", "Tienda ($40.00 MXN)", "($40.00 MXN) Tienda"])
+    func aPurchaseWithItsAmountInParenthesesIsNotARefund(_ text: String) throws {
+        #expect(try #require(CaptureText.figure(in: text)).amount.value == 40)
+    }
+
+    @Test(arguments: ["($1,234.56 USD)", "(USD $1234.56)", "(US$1234,56 USD)"])
+    func parenthesesKeepTheRefundWithAnExplicitDollarCode(_ text: String) throws {
+        let read = try #require(WalletNotice.transactionFigure(text))
+        #expect(read.text == text)
+        #expect(read.amount.value == Decimal(-123456) / 100)
+        #expect(read.amount.currencyMarker == "USD")
+        #expect(CaptureText.amount(in: read.text) == read.amount)
+        #expect(CaptureText.amount(in: "(MX$12 USD)") == nil)
+    }
+
     @Test(arguments: [
         ("$89.00", "89", "$"),
         ("MX$1,234.50", "1234.5", "MX$"),

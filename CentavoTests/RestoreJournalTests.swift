@@ -233,4 +233,29 @@ final class RestoreJournalTests: XCTestCase {
         XCTAssertFalse(RestoreJournal.isPending)
         try? FileManager.default.removeItem(at: RestoreJournal.url.appendingPathExtension("danada"))
     }
+
+    func testInterruptedRestoreWithIdenticalExpenses() throws {
+        for step in [RestoreJournal.Step.beforeSaving, .expensesSaved, .settingsHalf, .settingsSaved] {
+            try tearDownAndSetUpAgain()
+            let (container, original) = try start()
+            var payload = original
+            payload.expenses = try DailyBackup.snapshot(in: ModelContext(container), moneyContainer: nil).expenses
+            let old = try seen(container)
+            close(container, payload, at: step)
+            let again = try open()
+            RestoreJournal.recover(in: ModelContext(again))
+            let after = try seen(again)
+            XCTAssertEqual(after.merchants, old.merchants)
+            if step == .beforeSaving {
+                XCTAssertEqual(after, old)
+                XCTAssertEqual(outcome, .undone)
+            } else {
+                XCTAssertEqual(outcome, .finished, "\(step)")
+                XCTAssertEqual(after.accounts, ["Cuenta del respaldo"], "\(step)")
+                XCTAssertEqual(after.budget, "12345", "\(step)")
+                XCTAssertEqual(after.mode, "repartir", "\(step)")
+            }
+            XCTAssertFalse(RestoreJournal.isPending)
+        }
+    }
 }

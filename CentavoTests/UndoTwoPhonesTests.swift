@@ -93,7 +93,9 @@ final class UndoTwoPhonesTests: XCTestCase {
             try use {
                 SubscriptionBook.save(Subscription.everyone(SubscriptionBook.stored).map { one in
                     var said = one
-                    (said.way, said.chosen, said.changed) = (way ?? one.way, date, changed ?? date)
+                    (said.way, said.chosen) = (way ?? one.way, date)
+                    // Las condiciones también llevan la fecha del ejemplo, no la del reloj de la prueba.
+                    said.stamp(since: nil, now: changed ?? date)
                     return said
                 })
             }
@@ -512,6 +514,21 @@ final class UndoTwoPhonesTests: XCTestCase {
                 XCTAssertEqual(try phone.repeating().count, 1, what)
             }
         }
+    }
+
+    func testRenamingDoesNotMoveTheDayAStoppedSeriesResumed() throws {
+        let start = at(9, 2), (a, _) = try weekly(start)
+        try a.stop(a.first())
+        try a.say(.alone, on: start)
+        try a.use {
+            let old = try XCTUnwrap(Subscription.everyone(SubscriptionBook.stored).first)
+            var renamed = old
+            renamed.rename(to: "A")
+            renamed.stamp(since: old, now: at(9, 22))
+            SubscriptionBook.save([renamed])
+        }
+        for now in [at(9, 23), at(9, 25), at(10, 20)] { try a.open(now) }
+        XCTAssertEqual(try days(a), mondays(through: at(10, 20)))
     }
 
     /// Lo de cuando la persona la tenía detenida no se anota, ni lo de antes de cambiar cada cuándo: cuenta de ese día en adelante.

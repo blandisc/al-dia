@@ -122,6 +122,7 @@ enum ExpenseImporter {
     /// have come in while the question was on screen). All of it is saved at once, or none.
     static func importCSV(_ text: String, into context: ModelContext,
                           repeated: Repeated = .leaveOut,
+                          pendingIn defaults: UserDefaults? = nil,
                           rules: CategoryRules = UserCatalog.categoryRules,
                           hidden: [String] = UserCatalog.notAutoAssigned,
                           merchantRenames: MerchantRenames = UserCatalog.merchantRenames,
@@ -137,6 +138,7 @@ enum ExpenseImporter {
         // both, minus the ones already here (`CSVImportPlan`).
         let verdicts = classify(parsed.records, against: existing, merchantRenames: merchantRenames, cardRenames: cardRenames)
         var summary = Summary(unreadable: parsed.skipped, lacksCategory: parsed.lacksCategory, lacksCard: parsed.lacksCard)
+        var inserting: [Expense] = []
         for (record, verdict) in zip(parsed.records, verdicts) {
             switch verdict {
             case .alreadyThere:
@@ -165,11 +167,29 @@ enum ExpenseImporter {
                 expense.uncountedReason = record.uncountedReason?.rawValue
             }
             context.insert(expense)
+            inserting.append(expense)
             summary.added += 1
         }
         if summary.added > 0 {
             // Half a file is never left in memory looking saved.
-            do { try context.save() } catch { context.rollback(); throw error }
+            do {
+                if let defaults {
+                    try PairedSave.saveImport(context, inserting: inserting, reviews: parsed.reviews, defaults: defaults)
+                } else {
+                    try context.save()
+                }
+            } catch {
+                // Snapshot before rollback invalidates the inserted rows. Never queue a row
+                // already here or one the person deliberately left out.
+                if let defaults {
+                    UnreadNotice.imported(reviews: parsed.reviews, failed: inserting.map(\.backedUp),
+                                          saved: [], defaults: defaults)
+                }
+                context.rollback()
+                throw error
+            }
+        } else if let defaults {
+            UnreadNotice.imported(reviews: parsed.reviews, failed: [], saved: [], defaults: defaults)
         }
         return summary
     }

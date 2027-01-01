@@ -15,6 +15,7 @@ struct ExpenseEditorView: View {
     /// What a new expense starts filled with: a Wallet payment the capture couldn't write down
     /// (`PendingPayment.prefill`). What it doesn't know keeps the sheet's own start.
     var prefill: ExpensePrefill?
+    var pendingID: UUID?
     /// How the list deletes, so «Deshacer» works from here too. Without it, a plain delete.
     var onDelete: ((Expense) -> Void)?
     /// Called once a new expense is saved, and only then (never on «Cancelar» or a failed save).
@@ -1335,11 +1336,16 @@ struct ExpenseEditorView: View {
     /// said and nothing half-done stays behind. `retry` does the whole change again (the rollback
     /// undid it), from the alert's «Intentar otra vez».
     @discardableResult
-    private func persist(after expense: Expense? = nil, gone: PairedSave.Row? = nil, settle: @MainActor () -> Void = {},
+    private func persist(after expense: Expense? = nil, gone: PairedSave.Row? = nil,
+                         noticeChange: PairedSave.Notice? = nil, settle: @MainActor () -> Void = {},
                          retry: @escaping @MainActor () -> Void) -> Bool {
         do {
-            try PairedSave.save(context, after: expense, gone: gone, settle: settle)
+            try PairedSave.save(context, after: expense, gone: gone, notice: noticeChange, settle: settle)
             return true
+        } catch PairedSave.Failure.noticeResolved {
+            context.rollback()
+            dismiss()
+            return false
         } catch {
             context.rollback()
             saveProblem = SaveProblem(title: "No se guardó el gasto", detail: SaveProblem.unchangedPersisting,
@@ -1350,7 +1356,7 @@ struct ExpenseEditorView: View {
 
     /// «No es repetida, son dos».
     private func markNotRepeated(_ expense: Expense) {
-        expense.maybeRepeated = nil
+        expense.markNotRepeated()
         persist(retry: { markNotRepeated(expense) })
     }
 
@@ -1426,16 +1432,21 @@ struct ExpenseEditorView: View {
             if let name = prefill.card?.trimmingCharacters(in: .whitespaces), !name.isEmpty { card = name }
             if let code = prefill.currency { currency = code }
             isRefund = prefill.isRefund
+            counts = !CountedAmount.isUncounted(prefill.countedAmount)
+            reason = UncountedReason(rawValue: prefill.uncountedReason ?? "") ?? .reimbursed
             // It came from Wallet, so the next one will too.
             how = .payment
             // «Tipo» is under «Más detalles»: open, so a refund is seen as one.
-            showsDetails = prefill.isRefund
+            showsDetails = prefill.isRefund || !counts
             merchant = prefill.merchant ?? ""
             // The catalog's guess for now; `readHistory` puts in the one you chose, if any.
             refreshMerchant(merchant)
             // The category this shop usually gets, set here and not by `onChange(of: merchant)`
             // after: what the sheet opens with is not a change the person made.
-            if let suggestedCategory {
+            if let supplied = prefill.category {
+                category = supplied
+                categoryAutofilled = false
+            } else if let suggestedCategory {
                 category = suggestedCategory
                 categoryAutofilled = true
             }
@@ -1834,11 +1845,13 @@ struct ExpenseEditorView: View {
                 same.fetchLimit = 1
                 new.displayName = (try? context.fetch(same))?.first?.displayName
             }
+            new.countedAmount = prefill?.countedAmount
+            new.uncountedReason = prefill?.uncountedReason
             setCounts(new)
             savedOnce = true
             context.insert(new)
             let settle = RepeatSwitch.apply(repeatChoice, to: new, from: .off, dateUnchanged: false, in: context)
-            guard persist(after: new, settle: settle, retry: save) else {
+            guard persist(after: new, noticeChange: pendingID.map(PairedSave.Notice.consume), settle: settle, retry: save) else {
                 // Not saved: «Guardar» can be tried again with what was typed.
                 savedOnce = false
                 return

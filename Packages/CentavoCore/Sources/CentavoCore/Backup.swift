@@ -55,6 +55,7 @@ public struct BackupPayload: Codable, Equatable, Sendable {
         // Read the format first, so a newer file says so instead of failing on a field.
         struct Head: Decodable { var format: Int }
         guard let head = try? decoder.decode(Head.self, from: data) else { throw BackupError.damaged }
+        guard head.format > 0 else { throw BackupError.damaged }
         guard head.format <= currentFormat else { throw BackupError.newerFormat }
         do { return try decoder.decode(BackupPayload.self, from: data) } catch { throw BackupError.damaged }
     }
@@ -196,7 +197,7 @@ public struct BackupMoney: Codable, Equatable, Sendable {
 
 /// One expense, field for field as the app stores it. Every field but the three a payment
 /// always has is optional, exactly like the model.
-public struct BackupExpense: Codable, Equatable, Sendable {
+public struct BackupExpense: Codable, Hashable, Sendable {
     public var amount: String
     public var date: Date
     public var merchant: String

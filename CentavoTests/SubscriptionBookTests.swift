@@ -240,6 +240,65 @@ final class SubscriptionBookTests: XCTestCase {
 
     // MARK: Los ejemplos
 
+    func testSampleBackupFailureEndsWithTheProcess() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let domain = UserDefaults.argumentDomain
+        let initial = defaults.volatileDomain(forName: domain)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            defaults.removeVolatileDomain(forName: domain)
+            defaults.setVolatileDomain(initial, forName: domain)
+        }
+        let now = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        defaults.removeVolatileDomain(forName: domain)
+        defaults.setVolatileDomain(["other": "value"], forName: domain)
+        DemoData.showBackupFailure(.notWritten, at: now, defaults: defaults)
+        XCTAssertEqual(defaults.object(forKey: DailyBackup.failedKey) as? Date, now)
+        XCTAssertEqual(DailyBackup.failureReason(defaults: defaults)?.failure, .notWritten)
+        XCTAssertNotNil(DailyBackup.failureReason(defaults: defaults)?.cause)
+        XCTAssertEqual(defaults.string(forKey: "other"), "value")
+        let saved = defaults.persistentDomain(forName: suite)
+        XCTAssertNil(saved?[DailyBackup.failedKey])
+        XCTAssertNil(saved?[DailyBackup.failedPartialKey])
+        XCTAssertNil(saved?[DailyBackup.failedReasonKey])
+
+        // The next process has no launch arguments and may open the real store, without a demo reset.
+        defaults.removeVolatileDomain(forName: domain)
+        defaults.setVolatileDomain([:], forName: domain)
+        XCTAssertNil(defaults.object(forKey: DailyBackup.failedKey))
+        XCTAssertNil(defaults.object(forKey: DailyBackup.failedPartialKey))
+        XCTAssertNil(defaults.object(forKey: DailyBackup.failedReasonKey))
+    }
+
+    func testDemoStartsWithoutThePreviousFailureAndCanChangeItsBudget() throws {
+        let domain = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        let initial = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            defaults.setVolatileDomain(initial, forName: UserDefaults.argumentDomain)
+        }
+        defaults.set("8000", forKey: BudgetStore.key)
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain([BudgetStore.key: "", "other": "value"], forName: UserDefaults.argumentDomain)
+        DailyBackup.noteFailure(DailyBackup.Failure.noPassword, at: .now, defaults: defaults)
+        defaults.set(Date.now, forKey: DailyBackup.failedPartialKey)
+        DemoData.resetDemoPreferences(["-monthlyBudget", ""], defaults: defaults)
+        XCTAssertNil(BudgetStore.amount(from: defaults.string(forKey: BudgetStore.key) ?? ""))
+        XCTAssertNil(defaults.object(forKey: DailyBackup.failedKey))
+        XCTAssertNil(defaults.object(forKey: DailyBackup.failedPartialKey))
+        XCTAssertNil(DailyBackup.failureReason(defaults: defaults))
+        XCTAssertEqual(defaults.string(forKey: "other"), "value")
+        defaults.set("5000", forKey: BudgetStore.key)
+        XCTAssertEqual(defaults.string(forKey: BudgetStore.key), "5000")
+        DemoData.resetDemoPreferences(["-monthlyBudget", "8000"], defaults: defaults)
+        XCTAssertEqual(defaults.string(forKey: BudgetStore.key), "8000")
+        DemoData.resetDemoPreferences(["-centavo-demo", "-centavo-portada"], defaults: defaults)
+        XCTAssertEqual(defaults.string(forKey: BudgetStore.key), "")
+    }
+
     /// Los datos de ejemplo usan su propio cajón: abrirlos no cambia las suscripciones de verdad.
     func testOpeningTheExamplesLeavesTheSavedListAsItWas() throws {
         SubscriptionBook.save([sub("Nube Clara", 300, day: 20)])
@@ -313,6 +372,54 @@ final class SubscriptionBookTests: XCTestCase {
     }
 
     // MARK: Un cobro que cambió de precio (FS-5A)
+
+    func testAnOpenReviewCannotWriteOverAPaidDayOfTheSameSubscription() throws {
+        let one = sub("A", 100, day: 20), other = sub("B", 100, day: 20)
+        let now = at(12, 21)
+        let missing = try XCTUnwrap(SubscriptionLedger.read([one], primary: "MXN", in: context, now: now).charges.last)
+        spend(100, "A", at(12, 20))
+        spend(100, "B", at(12, 20))
+        try context.save()
+        let paid = SubscriptionLedger.read([one, other], primary: "MXN", in: context, now: now)
+        // Another phone computed noon an hour earlier on the same calendar day.
+        var away = calendar
+        away.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: calendar.timeZone.secondsFromGMT(for: missing.due) + 3600))
+        let day = try XCTUnwrap(calendar.dateInterval(of: .day, for: missing.due))
+        let same = try XCTUnwrap(SubscriptionCharges.resolve([one], payments: paid.payments, covering: day,
+                                                             in: day, now: now, calendar: away).first)
+        let different = try XCTUnwrap(paid.only(other.id).charges.last)
+        XCTAssertNotEqual(same.due, missing.due)
+        XCTAssertTrue(calendar.isDate(same.due, inSameDayAs: missing.due))
+        XCTAssertTrue(same.isPaid && different.isPaid)
+        // Even if the entry we saw is still first, the paid day must win.
+        func canAnswer(with charge: SubscriptionCharge) -> Bool {
+            SubscriptionLedger(rows: paid.rows, charges: [missing, charge], payments: paid.payments)
+                .canAnswer(missing, in: one)
+        }
+        XCTAssertFalse(canAnswer(with: same))
+        XCTAssertTrue(canAnswer(with: different))
+    }
+
+    func testAnOpenReviewRechecksLatePaymentsAndPriceChanges() throws {
+        var one = sub("A", 100, day: 20)
+        let now = at(12, 21)
+        func ledger() -> SubscriptionLedger {
+            SubscriptionLedger.read([one], primary: "MXN", in: context, now: now).only(one.id)
+        }
+        let missing = try XCTUnwrap(ledger().charges.last)
+        spend(120, "A", at(12, 20))
+        try context.save()
+        XCTAssertFalse(ledger().canAnswer(missing, in: one))
+        let shown = try XCTUnwrap(ledger().charges.last)
+        let offer = try XCTUnwrap(ledger().priceChange(of: shown, in: one))
+        spend(10, "B", at(12, 5))
+        try context.save()
+        XCTAssertTrue(ledger().canAnswer(shown, in: one, change: offer))
+        one.terms[0].amount = "110"
+        XCTAssertFalse(ledger().canAnswer(shown, in: one, change: offer))
+        one.skip(shown.due)
+        XCTAssertFalse(ledger().canAnswer(shown, in: one))
+    }
 
     /// La lista dice cuánto más; juntarlo no cambia el precio, y pedirlo sí, solo para los que siguen.
     func testARiseIsSaidAndOnlyTheAnswerChangesThePrice() throws {

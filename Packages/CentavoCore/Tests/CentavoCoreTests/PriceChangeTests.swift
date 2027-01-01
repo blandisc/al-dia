@@ -173,11 +173,37 @@ import Testing
             #expect(said(one, in: charges).isEmpty)
             // One payment is the money of one charge: the other is still to leave.
             #expect(charges.prefix(2).map(\.isPending) == [false, true])
+            #expect(charges[0].reviewFirst == nil)
+            #expect(charges[1].reviewFirst == charges[0].due)
+            #expect(charges[2].reviewFirst == nil)
         }
         // It wasn't that one: the next may still be it.
         var separated = one
         separated.separate(between, from: at(2026, 11, 2), calendar: Self.calendar)
+        #expect(all([separated], [between], now: at(2026, 11, 17))[1].reviewFirst == nil)
+        var joined = one
+        joined.join(between, to: at(2026, 11, 2), calendar: Self.calendar)
+        #expect(all([joined], [between], now: at(2026, 11, 17))[1].reviewFirst == nil)
         #expect(all([separated], [between], now: at(2026, 11, 9, hour: 20)).filter { $0.state == .ask([between]) }.map(\.due) == [at(2026, 11, 16)])
+    }
+
+    @Test func anotherCandidateDoesNotHideTheEarlierReview() throws {
+        let one = cinema(rule: .weeks(2), first: at(2026, 11, 2))
+        let between = pay(0, at(2026, 11, 9), 199), later = pay(1, at(2026, 11, 16), 229)
+        let charges = all([one], [between, later], now: at(2026, 11, 17))
+        let second = charges[1]
+        #expect(second.reviewFirst == charges[0].due)
+        #expect(SubscriptionCharges.priceChange(of: second, in: one, among: charges, calendar: Self.calendar) == nil)
+        #expect(SubscriptionCharges.priceChange(of: second, paidBy: later, in: one, among: charges, calendar: Self.calendar)?.paid == 229)
+    }
+
+    @Test func undoDoesNotEraseALaterDeletionOfTheSamePayment() throws {
+        var one = cinema()
+        let found = try #require(change(one, usual + [risen]))
+        let answer = one.accept(found, isNewPrice: false, calendar: Self.calendar)
+        one.deletePayment(risen, of: found.due, calendar: Self.calendar)
+        one.takeBack(answer, calendar: Self.calendar)
+        #expect(one.marks["2026-11-20"]?.deleted == Subscription.PaymentMark(risen))
     }
 
     /// Money back and a free trial are no fall.
@@ -274,6 +300,46 @@ import Testing
         one.change(to: new, lastPaid: at(2026, 11, 20), now: at(2026, 11, 20), calendar: Self.calendar)
         one.takeBack(answer, calendar: Self.calendar)
         #expect(one.current.value == 240)
+    }
+
+    @Test func anOfflineEditKeepsTheAnswerAndUndoEvenWithAnOldMark() throws {
+        var old = cinema()
+        old.marks[Subscription.dueKey(at(2026, 11, 20), calendar: Self.calendar)] = .init(rejected: [])
+        old.stamp(since: nil, now: at(2026, 11, 19))
+        var answered = old
+        let answer = answered.accept(try #require(change(old, usual + [risen])), isNewPrice: true, calendar: Self.calendar)
+        answered.stamp(since: old, now: at(2026, 11, 20))
+        var recolored = old
+        recolored.color = 4
+        recolored.stamp(since: old, now: at(2026, 11, 21))
+
+        func merge(_ a: Subscription, _ b: Subscription) throws -> Subscription {
+            let left = Subscription.encode([a]), right = Subscription.encode([b])
+            let result = SubscriptionMerge.merge(left, right)
+            #expect(result == SubscriptionMerge.merge(right, left))
+            #expect(result == SubscriptionMerge.merge(result, left))
+            #expect(result == SubscriptionMerge.merge(result, right))
+            return try #require(Subscription.decode(result).first)
+        }
+        let both = try merge(answered, recolored)
+        #expect(both.color == 4)
+        #expect(both.current.value == 229)
+        #expect(change(both, usual + [risen]) == nil)
+        var earlier = old
+        earlier.color = 4
+        earlier.counts = false
+        earlier.stamp(since: old, now: at(2026, 11, 19, hour: 17))
+        let laterAnswer = try merge(earlier, answered)
+        #expect(laterAnswer.color == 4)
+        #expect(laterAnswer.counts == false)
+        #expect(laterAnswer.current.value == 229)
+        var undone = answered
+        undone.takeBack(answer, calendar: Self.calendar)
+        undone.stamp(since: answered, now: at(2026, 11, 20, hour: 15))
+        let final = try merge(undone, both)
+        #expect(final.color == 4)
+        #expect(final.current.value == 199)
+        #expect(change(final, usual + [risen]) != nil)
     }
 
     /// The other iPhone already had the answer: taken back here, it doesn't come back from there.

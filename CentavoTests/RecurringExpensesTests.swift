@@ -160,8 +160,10 @@ final class RecurringExpensesTests: XCTestCase {
             context.insert(row)
             if index >= 800 {
                 let other = try Expense(backup: row.backedUp)
-                other.fixedID = ChargeName(due: date, own: "otro-\(index)", calendar: calendar).id
-                aside.append(SetAside.entry(other, charge: AnsweredCharges.id(of: series, date: date)))
+                // Some copies know the same due day at a different local hour.
+                let due = index.isMultiple(of: 2) ? date : date.addingTimeInterval(4 * 3600)
+                other.fixedID = ChargeName(due: due, own: "otro-\(index)", calendar: calendar).id
+                aside.append(SetAside.entry(other, charge: AnsweredCharges.id(of: series, date: due)))
             }
         }
         try context.save()
@@ -197,6 +199,9 @@ final class RecurringExpensesTests: XCTestCase {
         // Next week the corrected expense and its note arrive before the description.
         first.amount = 321
         correction(at: at(9, 14).addingTimeInterval(-60))
+        // An unrelated edit of the old description cannot make its price newer.
+        other.displayName = other.shownName + "!"
+        SubscriptionBook.describe(id, like: other, now: at(9, 14).addingTimeInterval(-30))
         try context.save()
         try RecurringExpenses.logDue(in: context, now: at(9, 14))
         let result = try all()

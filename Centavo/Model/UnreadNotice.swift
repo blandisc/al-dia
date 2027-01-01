@@ -75,7 +75,12 @@ enum UnreadNotice {
     /// what `note(justSaved:)` compares a name-only notice with, one entry per payment.
     static func justSavedShops(in context: ModelContext, now: Date = AppClock.now) -> [[String]] {
         let since = now.addingTimeInterval(-CaptureGuard.otherSourceWindow)
-        let descriptor = FetchDescriptor<Expense>(predicate: #Predicate { $0.date >= since && $0.rawAmount != nil })
+        // The shortcuts can finish out of order. Once only the names remain,
+        // isSettled cannot check the other end of the window.
+        let until = now.addingTimeInterval(CaptureGuard.otherSourceWindow)
+        let descriptor = FetchDescriptor<Expense>(predicate: #Predicate {
+            $0.date >= since && $0.date <= until && $0.rawAmount != nil
+        })
         let rows = (try? context.fetch(descriptor)) ?? []
         return rows.map { row in [row.merchant, row.displayName ?? ""].filter { !$0.isEmpty } }
     }
@@ -94,10 +99,124 @@ enum UnreadNotice {
 
     /// A payment that read and couldn't be saved: what was read of it stays here.
     static func noteUnsaved(amount: String, merchant: String?, card: String?, spentOn: Date? = nil,
+                            walletAmount: ParsedAmount? = nil, rawNotice: String? = nil, category: String? = nil,
                             now: Date = AppClock.now, defaults: UserDefaults = .standard) {
-        guard let payment = PendingPayment.unsaved(amount: amount, merchant: merchant, card: card, date: now,
+        guard var payment = PendingPayment.unsaved(amount: amount, merchant: merchant, card: card, date: now,
                                                    spentOn: spentOn) else { return }
+        payment.fromWallet = walletAmount == nil ? nil : true
+        if let read = walletAmount ?? CaptureText.amount(in: amount) {
+            // Wallet's bare dollar waits for the first currency choice, just
+            // as in ExpenseRecorder. Siri already formatted its own choice.
+            let primary = walletAmount == nil ? CurrencyPreference.current : (CurrencyPreference.chosen ?? "$")
+            payment.capturedCurrency = CurrencyResolver.isoCode(for: read.currencyMarker, primary: primary)
+            if payment.capturedCurrency != nil { payment.capturedValue = read.value }
+        }
+        payment.rawNotice = rawNotice
+        payment.category = category
         add(payment, now: now, defaults: defaults)
+    }
+
+    struct ImportChange: Codable {
+        let resolved: Set<UUID>
+        let additions: [PendingPayment]
+        let now: Date
+
+        func apply(defaults: UserDefaults) {
+            let current = pending(now: now, defaults: defaults)
+            let left = PendingPayments.removing(resolved, from: current)
+            write(PendingPayments.current(left + additions, now: now), defaults: defaults)
+        }
+    }
+
+    /// Import retries reconcile only the rows that actually went through the importer.
+    /// Count equal rows separately, as CSVImportPlan does. Wallet notices are never consumed.
+    static func imported(reviews: [CSVImporter.Review], failed: [BackupExpense], saved: [Expense],
+                         defaults: UserDefaults, now: Date = AppClock.now) {
+        importChange(reviews: reviews, failed: failed, saved: saved, defaults: defaults, now: now)?.apply(defaults: defaults)
+    }
+
+    static func importChange(reviews: [CSVImporter.Review], failed: [BackupExpense], saved: [Expense],
+                             defaults: UserDefaults, now: Date = AppClock.now) -> ImportChange? {
+        let list = pending(now: now, defaults: defaults)
+        guard !reviews.isEmpty || !failed.isEmpty || list.contains(where: { $0.imported != nil || $0.importReview == true })
+        else { return nil }
+        var waiting: [PendingPayment] = []
+        let chosen = CurrencyPreference.chosen
+        for var row in failed {
+            if let chosen { row.currencyMarker = CurrencyResolver.pinned(row.currencyMarker, primary: chosen) }
+            var item = PendingPayment(kind: .unsaved, text: row.merchant, date: now,
+                                      amount: (row.currencyMarker ?? "") + " " + row.amount,
+                                      merchant: row.merchant, card: row.card, spentOn: row.date)
+            item.imported = row
+            item.category = row.category
+            waiting.append(item)
+        }
+        for row in reviews {
+            let text = [row.merchant, row.currency, row.amountText].compactMap { $0 }.joined(separator: " · ")
+            var item = PendingPayment(kind: .unread, text: text, date: now, merchant: row.merchant,
+                                      card: row.card, spentOn: row.date, isCharge: true)
+            item.importReview = true
+            if let currency = row.currency {
+                item.capturedCurrency = CurrencyResolver.isoCode(for: currency, primary: CurrencyPreference.current)
+            }
+            item.category = row.category
+            waiting.append(item)
+        }
+        // Index the previous import once. Walking every pending row for every line would
+        // block Home on a large retry after the store filled up.
+        let previous = list.filter { $0.imported != nil || $0.importReview == true }
+        var byDate = Dictionary(grouping: previous, by: \.paymentDate)
+        var resolved = Set<UUID>()
+        // Reserve reviews still present verbatim before matching a corrected line.
+        // Two payments can have the same time, merchant and card.
+        var newReviews: [PendingPayment] = []
+        for item in waiting where item.importReview == true {
+            let date = item.paymentDate
+            if let index = byDate[date]?.firstIndex(where: {
+                $0.importReview == true && $0.text == item.text && $0.card == item.card
+            }) {
+                byDate[date]?.remove(at: index)
+            } else {
+                newReviews.append(item)
+            }
+        }
+
+        let primary = CurrencyPreference.current
+        func currency(_ marker: String?) -> String? {
+            CurrencyResolver.isoCode(for: marker, primary: primary) ?? marker
+        }
+        func take(_ row: BackupExpense) -> PendingPayment? {
+            guard let candidates = byDate[row.date] else { return nil }
+            // A different category (including one learned since the failed save)
+            // doesn't make a second payment. Prefer the exact row when available.
+            let code = currency(row.currencyMarker)
+            let index = candidates.firstIndex { $0.imported == row } ?? candidates.firstIndex {
+                guard let old = $0.imported else { return false }
+                return old.merchant == row.merchant && old.card == row.card && old.amountValue == row.amountValue
+                    && currency(old.currencyMarker) == code
+            } ?? candidates.firstIndex {
+                $0.importReview == true && $0.merchant == row.merchant && $0.card == row.card
+                    && ($0.capturedCurrency == nil || $0.capturedCurrency == code)
+            }
+            guard let index else { return nil }
+            return byDate[row.date]?.remove(at: index)
+        }
+        for expense in saved where byDate[expense.date]?.isEmpty == false {
+            if let item = take(expense.backedUp) { resolved.insert(item.id) }
+        }
+        var additions: [PendingPayment] = []
+        for item in waiting {
+            guard let row = item.imported else { continue }
+            if let old = take(row) {
+                if old.imported == row { continue }
+                // A corrected row that still couldn't be saved replaces the old offer.
+                resolved.insert(old.id)
+            }
+            additions.append(item)
+        }
+        additions.append(contentsOf: newReviews)
+        guard !resolved.isEmpty || !additions.isEmpty else { return nil }
+        return ImportChange(resolved: resolved, additions: additions, now: now)
     }
 
     /// What is waiting, newest first, from the text `@AppStorage(listKey)` hands a view.
@@ -179,7 +298,7 @@ enum UnreadNotice {
         }
     }
 
-    private static func add(_ payment: PendingPayment, now: Date, defaults: UserDefaults) {
+    static func add(_ payment: PendingPayment, now: Date, defaults: UserDefaults) {
         if defaults === UserDefaults.standard, defaults.object(forKey: listKey) == nil,
            ThisPhone.Mark.keychain.read() == .unavailable {
             deferUntilUnlock(payment, defaults: defaults)
@@ -209,6 +328,11 @@ enum UnreadNotice {
         defaults.removeObject(forKey: textKey)
         defaults.removeObject(forKey: dateKey)
         CaptureArrival.forget(defaults: defaults)
+        if arguments.contains("-centavo-demo"), arguments.contains("-centavo-fs1") {
+            noteUnsaved(amount: "MXN 120", merchant: "Taxi", card: "Banco azul",
+                        walletAmount: ParsedAmount(value: 120, currencyMarker: "MXN"),
+                        now: now.addingTimeInterval(-600), defaults: defaults)
+        }
         guard arguments.contains("-centavo-pendientes") else { return }
         note("Cafetería", now: now.addingTimeInterval(-2 * 3600), defaults: defaults)
         noteUnsaved(amount: "$319.00", merchant: "Zapatería", card: "Banco azul", now: now.addingTimeInterval(-600), defaults: defaults)

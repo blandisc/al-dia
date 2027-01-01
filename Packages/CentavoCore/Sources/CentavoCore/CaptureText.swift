@@ -18,6 +18,29 @@ public enum CaptureText {
     public static func figure(in text: String) -> (text: String, amount: ParsedAmount)? {
         let visible = text.filter { !invisible.contains($0) }
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // An explicit code beside a dollar sign can appear on either side of the digits.
+        let doubleMarker = visible.contains("$") ? explicitDollar.firstMatch(
+            in: visible, range: NSRange(visible.startIndex..., in: visible)
+        ).flatMap { Range($0.range, in: visible) } : nil
+        func withCode(_ span: Range<String.Index>) -> (text: String, amount: ParsedAmount)? {
+            // The two markers are inside the accounting sign: «($12 USD)».
+            // Keep the pair in the saved fragment so reading it again also subtracts.
+            // Only when nothing else comes: in «Oxxo ($12 USD)» it is a purchase.
+            let wrapped = visible[..<span.lowerBound] == "(" && visible[span.upperBound...] == ")"
+            let fragment = wrapped ? "(\(visible[span]))" : String(visible[span])
+            let before = fragment.prefix { $0 != "$" }.filter(\.isLetter).uppercased()
+            let after = fragment.drop { $0 != "$" }.filter(\.isLetter).uppercased()
+            let code = after.isEmpty ? before : after
+            // «US$12 USD» agrees, «MX$12 USD» must wait for review.
+            if !before.isEmpty {
+                let marker = before.count == 3 ? before : before + "$"
+                guard CurrencyResolver.isoCode(for: marker, primary: "") == code else { return nil }
+            }
+            // Read the sign too: in «-USD $12» it belongs to the whole fragment.
+            guard let parsed = AmountParser.parse(fragment.filter { !$0.isLetter && $0 != "$" }) else { return nil }
+            return (fragment, ParsedAmount(value: parsed.value, currencyMarker: code))
+        }
+        if let doubleMarker, doubleMarker == visible.startIndex..<visible.endIndex { return withCode(doubleMarker) }
         // Just an amount, as Wallet sends it: read it whole, exactly as before.
         if matches(singleAmount, visible) {
             // A bank's initials ("BBVA 1234") look like a currency code but are not one.
@@ -46,6 +69,11 @@ public enum CaptureText {
         // «$89 MXN» matches both patterns at the same digits. Two separate
         // occurrences of $89, even when equal, still need review.
         guard let match = options.first, options.allSatisfy({ $0.start == match.start }) else { return nil }
+        // Keep both markers in the fragment so neither becomes the shop. A bare
+        // dollar sign must never override the explicit currency on the same figure.
+        if let doubleMarker, visible[doubleMarker].firstIndex(where: \.isNumber) == match.start {
+            return withCode(doubleMarker)
+        }
         return (match.text, match.amount)
     }
 
@@ -73,6 +101,11 @@ public enum CaptureText {
         pattern: #"^\(?[-−–]?\s?(?:\#(marker)\s?)?[-−–]?\#(digits)\)?$|^\(?[-−–]?\#(digits)(?:\s?\#(marker))?\)?$"#
     )
     private static let symbols = "$€£¥₱₩₹"
+    private static let dollarCode = #"(?:USD|MXN|CAD|AUD|NZD|HKD|SGD|TWD|ARS|CLP|COP|UYU)"#
+    private static let dollarFigure = #"\$\h?[-−–]?\#(digits)"#
+    private static let explicitDollar = try! NSRegularExpression(
+        pattern: #"(?i)[-−–]?(?:\b\#(dollarCode)\h*[-−–]?\#(dollarFigure)(?:\h*\#(dollarCode)\b)?|(?:\b[A-Z]{1,2})?\#(dollarFigure)\h*\#(dollarCode)\b)"#
+    )
     private static let figures: [NSRegularExpression] = [
         // `$89.00`, `MX$1,234.50`, `-$230`, `USD 24.99`
         #"[-−–]?(?:[A-Z]{1,2}\$|\b[A-Z]{3}\b|[\#(symbols)])\s?[-−–]?\#(digits)"#,

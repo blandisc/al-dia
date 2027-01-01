@@ -42,6 +42,8 @@ final class HomeModel {
     var showsAllShares = false
     /// «Cobros que vienen» shows every one.
     var showsAllCharges = false
+    /// Undo belongs to the month, not to a column that disappears when the Duo folds.
+    var corrections = PaymentCorrections()
     /// Goes up to bring the list back to its top, where the calendar is («Novedades»).
     var topsAsked = 0
     /// The ticket's head scrolled away: on another month, the bar says which one.
@@ -123,6 +125,20 @@ final class HomeModel {
     @ObservationIgnored private var searchMemo = Memo<SearchKey, HomeSearch>()
     @ObservationIgnored private var chargesMemo = Memo<ChargesKey, MonthCharges>()
     @ObservationIgnored private var catalogMemo = Memo<[String], CategoryCatalog>()
+
+    // Share one decode and sort between the card and NewsWatch, including
+    // redraws with no change to the stored text or the expiry clock.
+    private struct PendingKey: Equatable {
+        let stored: String
+        let now: Date
+    }
+    @ObservationIgnored private var pendingMemo = Memo<PendingKey, [PendingPayment]>()
+
+    func pending(stored pendingStored: String, now: Date) -> [PendingPayment] {
+        pendingMemo.value(for: PendingKey(stored: pendingStored, now: now)) {
+            PendingPayments.forHome(PendingPayments.decode(pendingStored), now: now)
+        }
+    }
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 

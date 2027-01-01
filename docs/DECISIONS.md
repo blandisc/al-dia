@@ -1205,3 +1205,10 @@ Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente
 - **Con la hoja ya cerrada,** el detalle ofrece «Volver a esperar $199» hasta que se paga otro cobro.
 - No cambia lo que se guarda: es la lista de precios que ya existía.
 - **«Cobros» no dice «ya no falta ninguno» si queda algo por contestar:** dice «Falta revisar 1».
+
+## 2026-12-31 · Revisar pagos bajo la cifra de Hoy (FS-1)
+
+- El panel de pagos pendientes se mueve bajo la cifra y muestra hasta dos pagos a la vez. Si no hay pendientes, posibles repetidos ni una corrección que deshacer, deja libre ese espacio.
+- Cuenta el mes del pago, aunque el aviso haya llegado después. Un aviso ilegible abre la hoja de gasto. Un CSV con fecha y comercio legibles puede dejar un pago por revisar. Si falló el guardado, solo se ofrecen los renglones que el importador intentó guardar. Una decisión de dejar fuera un renglón se respeta.
+- Los posibles repetidos son los que marcó la captura. «No es repetido» quita esa marca del gasto. Las preguntas sobre cobros programados siguen en Cobros porque la fecha prevista por sí sola no prueba que se haya pagado.
+- Como en la maqueta, al resolver el último renglón se muestra la cifra de antes de la primera corrección. Se deshace primero la última, incluso al cambiar de una a dos columnas. El historial de Deshacer vive en memoria, como al borrar desde la lista.

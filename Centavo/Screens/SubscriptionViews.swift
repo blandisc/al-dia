@@ -190,6 +190,27 @@ struct SubscriptionLedger {
         SubscriptionCharges.priceChange(of: charge, paidBy: payment, in: one, among: everyone ?? charges)
     }
 
+    /// A payment's position can change when another expense arrives. Compare
+    /// what the person saw, then check the offer against all subscriptions again.
+    func canAnswer(_ shown: SubscriptionCharge, in one: Subscription, change: PriceChange? = nil) -> Bool {
+        guard !isUnread, !shown.isPaid, shown.subscription == one.id,
+              !charges.contains(where: {
+                  $0.subscription == one.id && $0.isPaid && Calendar.current.isDate($0.due, inSameDayAs: shown.due)
+              }),
+              let current = charges.first(where: { $0.subscription == one.id && $0.due == shown.due }),
+              current.amount == shown.amount, current.currency == shown.currency,
+              current.isEstimated == shown.isEstimated, current.reviewFirst == shown.reviewFirst else { return false }
+        if shown.isNext { return current.isNext && change == nil }
+        guard case .ask(let before) = shown.state, case .ask(let now) = current.state else { return false }
+        func same(_ a: SubscriptionPayment, _ b: SubscriptionPayment) -> Bool {
+            a.date == b.date && a.amount == b.amount && a.currency == b.currency && a.merchant == b.merchant && a.series == b.series
+        }
+        guard before.elementsEqual(now, by: same) else { return false }
+        guard let change else { return true }
+        guard change.due == shown.due, let payment = now.first(where: { same($0, change.payment) }) else { return false }
+        return priceChange(of: current, paidBy: payment, in: one)?.expected == change.expected
+    }
+
     /// The first charge from today that isn't already paid. For a ledger of `only` that one.
     func next(of one: Subscription, now: Date = AppClock.now) -> (date: Date, terms: Subscription.Terms)? {
         let done = Set(charges.filter { !$0.isNext }.map { Subscription.dueKey($0.due) })
@@ -451,7 +472,13 @@ struct SubscriptionDetailView: View {
 /// A charge that isn't clear (CF1): which payment it was, that it is missing, or that it didn't come.
 struct ChargeCheckView: View {
     let id: UUID
-    let due: Date
+    // Start on the requested charge. Only «Revisar cobro» moves to the earlier one in this sheet.
+    @State private var due: Date
+
+    init(id: UUID, due: Date) {
+        self.id = id
+        _due = State(initialValue: due)
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -533,27 +560,37 @@ struct ChargeCheckView: View {
     }
 
     private func pricePage(_ change: PriceChange, _ one: Subscription, _ ledger: SubscriptionLedger, notThis: @escaping () -> Void) -> some View {
-        PriceChangePage(change: change, subscription: one, primary: primary, answer: { accept(change, isNewPrice: $0) }, notThis: notThis) {
+        PriceChangePage(change: change, subscription: one, primary: primary, answer: {
+            accept(change, shown: charge(in: ledger), isNewPrice: $0)
+        }, notThis: notThis) {
             if let row = ledger.rows.first(where: { change.payment.isOf($0) }) { candidate(row, change.payment, isAnswer: false) }
         }
     }
 
     private func otherPage(_ change: PriceChange, _ one: Subscription, _ ledger: SubscriptionLedger) -> some View {
-        OtherPaymentPage(change: change, subscription: one, primary: primary, notYet: { reject([change.payment]) }, skip: skip) {
-            if hasCome, !ledger.isUnread {
-                writing(one, one.current, price: SubscriptionWords.price(change.expected, currency: change.currency, main: primary))
+        let shown = charge(in: ledger)
+        return OtherPaymentPage(change: change, subscription: one, primary: primary,
+                                notYet: { reject([change.payment], shown, change) }, skip: { skip(shown, change) }) {
+            if hasCome, !ledger.isUnread, let shown, !shown.isPaid, shown.reviewFirst == nil {
+                writing(one, one.current, shown, change, price: SubscriptionWords.price(change.expected, currency: change.currency, main: primary))
             }
         }
     }
 
-    private func accept(_ change: PriceChange, isNewPrice: Bool) {
+    // The payment may have been deleted or joined on the other iPhone with this sheet open.
+    // Read again before every answer, including a retry after a failed save.
+    private func canAnswer(_ shown: SubscriptionCharge?, _ change: PriceChange? = nil) -> Bool {
+        guard !answered, let shown, shown.due == due else { return false }
+        let all = SubscriptionBook.saved
+        let ledger = SubscriptionLedger.read(all, primary: primary, in: context, around: due).only(id)
+        guard let one = all.first(where: { $0.id == id }) else { return false }
+        return ledger.canAnswer(shown, in: one, change: change)
+    }
+
+    private func accept(_ change: PriceChange, shown: SubscriptionCharge?, isNewPrice: Bool) {
         // The second tap finds the first one's page already on its way.
         if case .done = path.last { return }
-        // Asked again: the payment may have been deleted, or joined on the other iPhone, with this sheet open.
-        let ledger = SubscriptionLedger.read(SubscriptionBook.saved, primary: primary, in: context, around: due).only(id)
-        guard case .ask(let likely) = charge(in: ledger)?.state,
-              likely.contains(where: { $0.date == change.payment.date && $0.amount == change.paid && $0.merchant == change.payment.merchant })
-        else { return dismiss() }
+        guard canAnswer(shown, change) else { return dismiss() }
         if path.isEmpty { held = change }
         guard let answer = SubscriptionBook.accept(change, isNewPrice: isNewPrice) else { return dismiss() }
         path.append(.done(answer))
@@ -566,12 +603,14 @@ struct ChargeCheckView: View {
         path.removeLast()
     }
 
-    private func reject(_ payments: [SubscriptionPayment]) {
+    private func reject(_ payments: [SubscriptionPayment], _ shown: SubscriptionCharge?, _ change: PriceChange? = nil) {
+        guard canAnswer(shown, change) else { return dismiss() }
         SubscriptionBook.change(id) { one in payments.forEach { one.separate($0, from: due) } }
         dismiss()
     }
 
-    private func skip() {
+    private func skip(_ shown: SubscriptionCharge?, _ change: PriceChange? = nil) {
+        guard canAnswer(shown, change) else { return dismiss() }
         SubscriptionBook.change(id) { $0.skip(due) }
         dismiss()
     }
@@ -600,7 +639,13 @@ struct ChargeCheckView: View {
                 Section {
                     ForEach(likely, id: \.index) { payment in
                         Button { pick(payment, one, charge, ledger) } label: {
-                            candidate(ledger.rows[payment.index], payment, change: likely.firstIndex(of: payment).flatMap { changes[$0] })
+                            let change = likely.firstIndex(of: payment).flatMap { changes[$0] }
+                            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                                candidate(ledger.rows[payment.index], payment, change: change)
+                                if change == nil, let note = unchangedPrice(payment, in: one) {
+                                    HintText(note)
+                                }
+                            }
                         }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("candidato-\(payment.index)")
@@ -617,18 +662,31 @@ struct ChargeCheckView: View {
                 }
                 .listRowBackground(Theme.surface)
             }
-            // Before its day there is nothing missing: written down, it got a date to come and the real
-            // payment made it two (2026-12-24).
-            if hasCome, !ledger.isUnread { writing(one, terms, price: price) }
+            if let earlier = charge?.reviewFirst {
+                Section {
+                    Button { amountText = ""; due = earlier } label: {
+                        LinkActionLabel("Revisar cobro", alignment: .leading)
+                    }
+                    .buttonStyle(.borderless)
+                    .evenRow()
+                } header: {
+                    Text(SubscriptionWords.shortDay(earlier)).ticketCaption()
+                }
+                .listRowBackground(Theme.surface)
+            } else if hasCome, !ledger.isUnread, let charge, !charge.isPaid {
+                // Before its day there is nothing missing: written down, it got a date to come and the real
+                // payment made it two (2026-12-24).
+                writing(one, terms, charge, price: price)
+            }
             Section {
                 // Also on its very day: another purchase may have cost the same. And past it, if none came for what it costs.
-                if !likely.isEmpty, isAwaited || isOther {
-                    Button { reject(likely) } label: { LinkActionLabel("Todavía no llega", alignment: .leading) }
+                if !likely.isEmpty, isAwaited || isOther || ledger.charges.contains(where: { $0.reviewFirst == due }) {
+                    Button { reject(likely, charge) } label: { LinkActionLabel("Todavía no llega", alignment: .leading) }
                         .buttonStyle(.borderless)
                         .accessibilityIdentifier("todavia-no-llega")
                         .evenRow()
                 }
-                Button(action: skip) { LinkActionLabel("Esta vez no se cobró", alignment: .leading) }
+                Button { skip(charge) } label: { LinkActionLabel("Esta vez no se cobró", alignment: .leading) }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("no-se-cobro")
                     .evenRow()
@@ -639,6 +697,16 @@ struct ChargeCheckView: View {
         .staysUnderItsBar()
         .startsWithItsHead()
         .scrollDismissesKeyboard(.immediately)
+        .disabled(ledger.isUnread || charge?.isPaid != false)
+    }
+
+    // Confirming an unlikely amount only links the payment. Say what stays in force.
+    private func unchangedPrice(_ payment: SubscriptionPayment, in one: Subscription) -> String? {
+        let terms = one.current
+        guard one.untilDay == nil, !terms.estimated, terms.currency == payment.currency, terms.value > 0,
+              abs(terms.value - payment.amount) / terms.value > SubscriptionCharges.believable.upperBound else { return nil }
+        let price = SubscriptionWords.price(terms.value, currency: terms.currency, main: primary)
+        return String(localized: "Sigues esperando \(price)")
     }
 
     /// Its day isn't over.
@@ -646,13 +714,14 @@ struct ChargeCheckView: View {
     /// Its day is here, or passed.
     private var hasCome: Bool { Calendar.current.startOfDay(for: due) <= AppClock.now }
 
-    private func writing(_ one: Subscription, _ terms: Subscription.Terms, price: String) -> some View {
+    private func writing(_ one: Subscription, _ terms: Subscription.Terms, _ shown: SubscriptionCharge,
+                         _ change: PriceChange? = nil, price: String) -> some View {
         Section {
             if terms.estimated {
                 AmountInputField("Monto", text: $amountText, prompt: "\(terms.value)", identifier: "cobro-monto",
                                  symbol: CurrencySymbol.of(terms.currency))
             }
-            Button { write(one, terms) } label: {
+            Button { write(one, terms, shown, change) } label: {
                 LinkActionLabel(terms.estimated ? String(localized: "Anotar el gasto")
                     : String(localized: "Anotar \(price)"), alignment: .leading)
             }
@@ -704,26 +773,22 @@ struct ChargeCheckView: View {
     /// Of several, one that came for another amount: how much, before it is joined.
     private func pick(_ payment: SubscriptionPayment, _ one: Subscription, _ charge: SubscriptionCharge?, _ ledger: SubscriptionLedger) {
         guard let change = charge.flatMap({ ledger.priceChange(of: $0, paidBy: payment, in: one) }) else {
-            return join(payment)
+            guard canAnswer(charge) else { return dismiss() }
+            SubscriptionBook.change(id) { $0.join(payment, to: due) }
+            return dismiss()
         }
         path = [.price(change)]
     }
 
-    private func join(_ payment: SubscriptionPayment) {
-        SubscriptionBook.change(id) { $0.join(payment, to: due) }
-        dismiss()
-    }
-
     /// Writes the missing expense down, a normal one, and joins it.
-    private func write(_ one: Subscription, _ terms: Subscription.Terms) {
+    private func write(_ one: Subscription, _ terms: Subscription.Terms, _ shown: SubscriptionCharge, _ change: PriceChange?) {
         guard !answered else { return }
         let typed = AmountParser.parseTyped(amountText)?.value
         let amount = terms.estimated ? (typed ?? terms.value) : terms.value
         guard amount > 0 else { return }
-        // Asked again: its payment may have come in with this sheet open.
-        let ledger = SubscriptionLedger.read(SubscriptionBook.saved, primary: primary, in: context, around: due).only(id)
-        guard !ledger.isUnread, hasCome,
-              !ledger.charges.contains(where: { $0.isPaid && Calendar.current.isDate($0.due, inSameDayAs: due) }) else { return dismiss() }
+        // Its payment may have come in with this sheet open (2026-12-24). Check the whole due
+        // day in canAnswer before writing, even if a second entry has a different time.
+        guard hasCome, shown.reviewFirst == nil, canAnswer(shown, change) else { return dismiss() }
         answered = true
         let merchant = String(one.name.prefix(ExpenseRecorder.maxMerchantLength))
         let expense = Expense(amount: amount, currencyMarker: terms.currency, merchant: merchant,
@@ -734,7 +799,7 @@ struct ChargeCheckView: View {
         } catch {
             context.rollback()
             answered = false
-            problem = SaveProblem(title: "No se guardó el gasto") { write(one, terms) }
+            problem = SaveProblem(title: "No se guardó el gasto") { write(one, terms, shown, change) }
             return
         }
         let payment = SubscriptionPayment(index: 0, date: expense.date, amount: amount, currency: terms.currency, merchant: merchant)

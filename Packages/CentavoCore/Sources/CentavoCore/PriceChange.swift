@@ -32,7 +32,7 @@ extension SubscriptionCharges {
     /// Farther (up to `reach`), it is asked about without saying that it rose or fell.
     static let sure = 3
     /// How much a price may change, over what it cost: less is not noticed, and more looks like another purchase.
-    static let believable: ClosedRange<Decimal> = Decimal(1) / 100 ... Decimal(6) / 10
+    public static let believable: ClosedRange<Decimal> = Decimal(1) / 100 ... Decimal(6) / 10
 
     /// How the price changed, if `charge` was `payment`. `charges`: the ones around it, also those of the others: a shop
     /// may charge several.
@@ -67,7 +67,8 @@ extension SubscriptionCharges {
     /// The same when only one payment may be it: with two, first it has to be said which.
     public static func priceChange(of charge: SubscriptionCharge, in subscription: Subscription, among charges: [SubscriptionCharge],
                                    calendar: Calendar = .current) -> PriceChange? {
-        guard case .ask(let likely) = charge.state, likely.count == 1 else { return nil }
+        // With another payment still under review, keep both choices visible.
+        guard charge.reviewFirst == nil, case .ask(let likely) = charge.state, likely.count == 1 else { return nil }
         return priceChange(of: charge, paidBy: likely[0], in: subscription, among: charges, calendar: calendar)
     }
 }
@@ -90,9 +91,10 @@ extension Subscription {
 
     /// «Deshacer»: that charge is asked about again and the price is the one it had. What was said since stays.
     public mutating func takeBack(_ answer: PriceAnswer, calendar: Calendar = .current) {
-        if terms == answer.after { terms = answer.before }
         let key = Self.dueKey(answer.change.due, calendar: calendar)
-        guard marks[key]?.payment == PaymentMark(answer.change.payment) else { return }
+        // A later deletion or a different payment supersedes this answer, including its price.
+        guard marks[key]?.payment == PaymentMark(answer.change.payment), marks[key]?.deleted == nil else { return }
+        if terms == answer.after { terms = answer.before }
         // An empty one and not none: the other iPhone still has the answer, and with nothing said here it came back.
         marks[key] = answer.mark ?? Mark(rejected: [])
     }

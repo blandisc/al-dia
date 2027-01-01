@@ -15,6 +15,9 @@ final class NewPhoneUITests: XCTestCase {
     private func open(_ extra: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = extra + (english ? ["-AppleLanguages", "(en-US)", "-AppleLocale", "en_US"] : ["-AppleLanguages", "(es-MX)", "-AppleLocale", "es_MX"])
+        if extra.contains("-centavo-demo") || extra.contains("-centavo-empty") {
+            app.launchArguments += ["-monthlyBudget", ""]
+        }
         app.launch()
         return app
     }
@@ -69,16 +72,7 @@ final class NewPhoneUITests: XCTestCase {
         need(app.alerts.firstMatch, "No pregunta por la contraseña")
         sleep(1)
         snap("\(prefix)3-hoy-contrasena")
-        app = open(["-centavo-demo", "-centavo-respaldo-ejemplo", "-centavo-automatizacion"] + extra)
-        app.buttons[english ? "More" : "Más"].firstMatch.tap()
-        // Con letra grande queda más abajo en el menú.
-        let settings = app.buttons[english ? "Settings" : "Ajustes"]
-        for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { app.swipeUp() }
-        need(settings, "No abrió el menú").tap()
-        let backup = app.buttons["ajustes-respaldo"]
-        for _ in 0..<8 where !(backup.waitForExistence(timeout: 1) && backup.isHittable) { app.swipeUp() }
-        backup.tap()
-        need(app.buttons["respaldo-propia"], "No abrió Respaldo")
+        app = openBackupSample(extra)
         sleep(1)
         snap("\(prefix)4-respaldo")
         app.swipeUp()
@@ -92,12 +86,83 @@ final class NewPhoneUITests: XCTestCase {
         snap("\(prefix)5-anteriores")
     }
 
+    private func openBackupSample(_ extra: [String]) -> XCUIApplication {
+        let app = open(["-centavo-demo", "-centavo-respaldo-ejemplo", "-centavo-automatizacion"] + extra)
+        app.buttons[english ? "More" : "Más"].firstMatch.tap()
+        // Con letra grande queda más abajo en el menú.
+        let settings = app.buttons[english ? "Settings" : "Ajustes"]
+        for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { app.swipeUp() }
+        need(settings, "No abrió el menú").tap()
+        let backup = app.buttons["ajustes-respaldo"]
+        for _ in 0..<8 where !(backup.waitForExistence(timeout: 1) && backup.isHittable) { app.swipeUp() }
+        backup.tap()
+        need(app.buttons["respaldo-propia"], "No abrió Respaldo")
+        return app
+    }
+
+    func testBackupPasswordRoundTrip() {
+        let app = openBackupSample([])
+        let own = app.buttons["respaldo-propia"]
+        let first = app.secureTextFields["respaldo-contrasena"]
+        let again = app.secureTextFields["respaldo-repite"]
+        let cancel = app.buttons["respaldo-sin-contrasena"]
+        let folder = app.buttons["respaldo-carpeta"]
+        let above = app.buttons["respaldo-ahora"]
+        for _ in 0..<4 where !own.isHittable { app.swipeUp() }
+        // It once filled half the screen with no words (2027-01-01): one line. Its frame carries the 16 pt over it.
+        XCTAssertLessThan(above.frame.height, 90)
+        XCTAssertGreaterThan(above.frame.width, above.frame.height * 3)
+        let top = above.frame.minY
+        let closed = folder.frame.minY
+        XCTAssertFalse(first.exists || again.exists)
+        own.tap()
+        need(cancel, "No ofreció seguir sin contraseña")
+        XCTAssertTrue(first.exists && again.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists || own.exists)
+        XCTAssertEqual(above.frame.minY, top, accuracy: 1)
+        // The accessibility frames can cover just the text. Measure between centres
+        // to include the 15 pt on both sides of the divider, even on the last action.
+        let save = need(app.buttons["respaldo-guardar-contrasena"], "No apareció Guardar contraseña")
+        let rows = [first, again, save, cancel]
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(lower.frame.midY - upper.frame.midY, 74, lower.identifier)
+        }
+        XCTAssertGreaterThan(folder.frame.minY, cancel.frame.maxY)
+        cancel.tap()
+        need(own, "No volvió la opción de contraseña")
+        XCTAssertFalse(first.exists || again.exists || cancel.exists)
+        XCTAssertEqual(above.frame.minY, top, accuracy: 1)
+        XCTAssertEqual(folder.frame.minY, closed, accuracy: 1)
+
+        // The second field used to have no focus binding.
+        own.tap()
+        need(again, "No volvió a abrir los campos").tap()
+        need(app.keyboards.firstMatch, "No abrió el teclado")
+        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        cancel.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        need(own, "No se cerró con el teclado abierto")
+        XCTAssertFalse(first.exists || again.exists)
+    }
+
+    func testBackupButtonWithLargestText() throws {
+        let app = openBackupSample(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let button = app.buttons["respaldo-ahora"]
+        for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+        XCTAssertTrue(button.isHittable)
+        try app.performAccessibilityAudit(for: .textClipped) { issue in
+            issue.element?.identifier != "respaldo-ahora"
+        }
+        snap("respaldo-letra-maxima")
+    }
+
     /// Cada motivo de un primer respaldo que falló, con el botón que lo resuelve.
     private func reasons(prefix: String, extra: [String] = []) throws {
         try XCTSkipIf(env["CENTAVO_CI1"] == nil, "Se pide con CENTAVO_CI1")
         for (name, opensPassword) in [("folderGone", false), ("notWritten", false), ("keyNotSaved", true),
                                       ("noPassword", true), ("passwordElsewhere", true)] {
             let app = open(["-centavo-demo", "-centavo-respaldo-ejemplo", "-centavo-respaldo-fallo", name] + extra)
+            defer { app.terminate() }
             app.buttons[english ? "More" : "Más"].firstMatch.tap()
             let settings = app.buttons[english ? "Settings" : "Ajustes"]
             for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { app.swipeUp() }

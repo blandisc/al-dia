@@ -17,6 +17,33 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     /// What it costs and when it comes, oldest first. A change starts a new one, so the charges
     /// already lived keep the price and the day they had.
     public var terms: [Terms]
+    /// A later edit to the name or color on another phone does not change the price.
+    public private(set) var termsChanged: Date?
+    private(set) var detailsChanged: Date?
+    /// The previous app copies unknown fields even after editing. Only when
+    /// its card date moved, check which of these two dates it left stale.
+    private var datedAt: Date?
+    private(set) var datedTerms: String?
+    private(set) var datedDetails: String?
+
+    /// FNV-1a as in ColorTags. Keep two small checksums instead of storing
+    /// another copy of the price history and name in synced settings.
+    private mutating func dateFields(checkingCopy: Bool) {
+        func checksum(_ value: some Encodable) -> String? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            guard let data = try? encoder.encode(value) else { return nil }
+            let hash = data.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01B3 }
+            return String(hash, radix: 16)
+        }
+        let price = checksum(terms)
+        let details = checksum([name, icon, String(color), counts.map(String.init) ?? ""])
+        if checkingCopy {
+            if price == nil || price != datedTerms { termsChanged = changed }
+            if details == nil || details != datedDetails { detailsChanged = changed }
+        }
+        (datedAt, datedTerms, datedDetails) = (changed, price, details)
+    }
     /// Cancelled: nothing comes from this day on. What was paid stays.
     public var untilDay: SavedDay?
     /// What the person said of one charge, by its day (`dueKey`).
@@ -109,6 +136,8 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     public struct Mark: Codable, Hashable, Sendable {
         /// The payment the person said it was.
         public var payment: PaymentMark?
+        /// The answer has its own date, including an undo that leaves it empty.
+        fileprivate var changed: Date?
         /// «Este mes no se cobró».
         public var skipped: Bool?
         /// Payments the person said it was not.
@@ -148,14 +177,20 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         icon = try values.decode(String.self, forKey: .icon)
         color = try values.decode(Int.self, forKey: .color)
         terms = try values.decode([Terms].self, forKey: .terms)
+        termsChanged = try values.decodeIfPresent(Date.self, forKey: .termsChanged)
+        detailsChanged = try values.decodeIfPresent(Date.self, forKey: .detailsChanged)
         untilDay = try values.decodeIfPresent(SavedDay.self, forKey: .untilDay)
         marks = try values.decode([String: Mark].self, forKey: .marks)
         changed = try values.decodeIfPresent(Date.self, forKey: .changed)
+        datedAt = try values.decodeIfPresent(Date.self, forKey: .datedAt)
+        datedTerms = try values.decodeIfPresent(String.self, forKey: .datedTerms)
+        datedDetails = try values.decodeIfPresent(String.self, forKey: .datedDetails)
         settled = try values.decodeIfPresent(Date.self, forKey: .settled)
         deleted = try values.decodeIfPresent(Bool.self, forKey: .deleted)
         counts = try values.decodeIfPresent(Bool.self, forKey: .counts)
         way = try values.decodeIfPresent(Way.self, forKey: .way)
         chosen = try values.decodeIfPresent(Date.self, forKey: .chosen)
+        if datedAt != nil, datedAt != changed { dateFields(checkingCopy: true) }
         guard !terms.isEmpty, terms.allSatisfy({ $0.repeatRule.stored == $0.rule }) else {
             throw DecodingError.dataCorruptedError(forKey: .terms, in: values, debugDescription: "No terms this version knows")
         }
@@ -176,6 +211,7 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         self.way = way
         chosen = max(now, (chosen ?? .distantPast).addingTimeInterval(1))
         changed = (changed ?? Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval(Self.hair)
+        if datedAt != nil { datedAt = changed }
         if way != .payment { deleted = true }
     }
 
@@ -222,9 +258,25 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         // Another way is no other price nor name: told by its own date, it doesn't win over a correction.
         var twin = self
         (twin.way, twin.chosen, twin.deleted, twin.changed) = (old?.way, old?.chosen, old?.deleted, old?.changed)
+        twin.datedAt = old?.datedAt
         guard twin != old || (way == nil && self != old) else { return }
         let moment = max(now, (old?.changed ?? .distantPast).addingTimeInterval(1))
+        // Freeze the date of untouched fields when first editing an older list.
+        let previous = old?.changed ?? Date(timeIntervalSinceReferenceDate: 0)
+        termsChanged = terms == old?.terms ? old?.termsChanged ?? previous : moment
+        let sameDetails = name == old?.name && icon == old?.icon && color == old?.color && counts == old?.counts
+        detailsChanged = sameDetails ? old?.detailsChanged ?? previous : moment
+        if let old, isWaiting {
+            // An absence alone cannot undo an answer still on the other phone.
+            for key in old.marks.keys where marks[key] == nil { marks[key] = Mark(rejected: []) }
+        }
+        for key in marks.keys {
+            let prior = old?.marks[key]
+            let date = marks[key] == prior ? prior?.changed ?? previous : moment
+            marks[key]?.changed = date
+        }
         changed = moment
+        dateFields(checkingCopy: false)
         if let old, old.untilDay != untilDay { settled = max(now, (old.settled ?? .distantPast).addingTimeInterval(1)) }
     }
 
@@ -257,9 +309,19 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
             let stop = untilDay?.start(in: calendar) ?? .distantFuture
             // A month early: the monthly rule starts on the month after the one it is given.
             let early = calendar.date(byAdding: .day, value: -32, to: window.start) ?? window.start
-            let later = RecurringSchedule.dates(rule: term.repeatRule, anchor: first, day: term.day,
-                                                after: max(first, early), through: window.end, calendar: calendar)
-            for date in [first] + later where date >= window.start && date < window.end && date >= from && date < ends {
+            // The cap on writes is per batch. A read of the whole history can span several.
+            var cursor = max(first, early), dates = [first]
+            let end = min(ends, window.end)
+            while cursor < end {
+                let batch = RecurringSchedule.dates(rule: term.repeatRule, anchor: first, day: term.day,
+                                                    after: cursor, through: end, calendar: calendar)
+                guard let last = batch.last, last > cursor else { break }
+                dates += batch
+                cursor = last
+                // The schedule may have filtered a near match at the beginning.
+                if batch.count < RecurringSchedule.maxDates - 1 { break }
+            }
+            for date in dates where date >= window.start && date < end && date >= from {
                 let isPaid = marks[Self.dueKey(date, calendar: calendar)]?.payment != nil
                 if date < stop || isPaid { list.append((date, term)) }
             }

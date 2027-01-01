@@ -3,10 +3,21 @@ import Foundation
 /// Reads back the CSV that `CSVExporter` writes, so the expenses survive a lost phone or a
 /// reinstall even without iCloud.
 public enum CSVImporter {
+    /// Enough to ask the person, never enough to write an amount on their behalf.
+    public struct Review: Equatable, Sendable {
+        public let date: Date
+        public let merchant: String
+        public let card: String?
+        public let category: String?
+        public let currency: String?
+        public let amountText: String?
+    }
+
     public struct Result: Equatable, Sendable {
         public var records: [ExpenseRecord]
         /// Rows that could not be read (bad date or amount). Never guessed.
         public var skipped: Int
+        public var reviews: [Review] = []
         /// The header has no «Categoría» or no «Tarjeta» (2026-11-18): both are optional, so
         /// they used to vanish without a word when a spreadsheet mangled their names.
         public var lacksCategory = false
@@ -60,10 +71,17 @@ public enum CSVImporter {
                 let value = undefused(row[index].trimmingCharacters(in: .whitespaces))
                 return value.isEmpty ? nil : value
             }
-            guard let dateText = field(date), let parsedDate = parseDate(dateText),
-                  let amountText = field(amount),
+            guard let dateText = field(date), let parsedDate = parseDate(dateText) else {
+                result.skipped += 1
+                continue
+            }
+            guard let amountText = field(amount),
                   let value = number(amountText),
                   let currencyText = field(currency) else {
+                if let shop = field(merchant) {
+                    result.reviews.append(Review(date: parsedDate, merchant: shop, card: field(card),
+                                                 category: field(category), currency: field(currency), amountText: field(amount)))
+                }
                 result.skipped += 1
                 continue
             }

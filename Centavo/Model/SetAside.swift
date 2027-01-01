@@ -168,7 +168,9 @@ extension RecurringExpenses {
                 guard let of = row.fixedOf else { continue }
                 series.insert(of)
                 present.insert(AnsweredCharges.id(of: of, date: row.date))
-                guard let charge = chargeID(row) else { continue }
+                // Same identity as chargeID: only copies, by the original due second even after a move.
+                guard row.isRepeat == true else { continue }
+                let charge = AnsweredCharges.id(of: of, date: due?.due ?? row.date)
                 charges.insert(charge)
                 present.insert(charge)
                 if let due { days[of, default: [:]][due.day, default: []].append(row) }
@@ -179,6 +181,14 @@ extension RecurringExpenses {
 
         private static func slot(_ date: Date) -> Int {
             Int((date.timeIntervalSinceReferenceDate / RecurringSchedule.sameChargeWindow).rounded(.down))
+        }
+
+        /// Exact matches need no temporary SwiftData model. Older rows and
+        /// nearby times still go through the full comparison below.
+        func covers(_ charge: String, of series: String, id: String) -> Bool {
+            if charges.contains(charge) { return true }
+            guard let due = ChargeName(id) else { return false }
+            return days[series]?[due.day] != nil
         }
 
         func contains(_ one: Expense, of series: String, matching: (Expense) -> Bool = { _ in true }) -> Bool {
@@ -216,7 +226,18 @@ extension RecurringExpenses {
         var handed = false
         var left: [SetAside.Entry] = [], back: [Expense] = [], covered = Set<String>()
         for entry in entries.sorted(by: { ($0.byHand ? 0 : 1, $0.row.fixedID ?? "") < ($1.byHand ? 0 : 1, $1.row.fixedID ?? "") }) {
-            guard let id = entry.row.fixedID, let one = try? Expense(backup: entry.row) else { continue }
+            guard let id = entry.row.fixedID else { continue }
+            if !entry.byHand, entry.row.isRepeat == true, entry.row.repeatsMonthly != true,
+               let of = entry.row.fixedOf, of != id, !deleted.contains(id), originals[of]?.isGone != true,
+               index.covers(entry.charge, of: of, id: id) {
+                // Keep both checks from Expense(backup:) even when we can skip creating the model.
+                guard entry.row.amountValue != nil, entry.row.countedValue != nil else { continue }
+                var kept = entry
+                kept.missedSince = nil
+                left.append(kept)
+                continue
+            }
+            guard let one = try? Expense(backup: entry.row) else { continue }
             let isMissed: Bool
             if one.repeatsMonthly == true || isStopped(one) {
                 // Deleted by hand: not missed. Kept all the same, as the one who deleted it may have touched it again

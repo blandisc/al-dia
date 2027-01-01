@@ -82,6 +82,9 @@ extension Theme {
         static let foldRoom: CGFloat = 96
         /// 20 pt: how far from the edge of its card the list writes a row and draws its separator.
         static let rowInset: CGFloat = 20
+        /// What a system Form leaves above and under each of its rows. A card drawn by hand in the same page takes it too:
+        /// «Dónde» was 52 pt beside rows of 74 (2027-01-01).
+        static let formRowAir: CGFloat = 15
         /// 44 pt: Apple's minimum tap target. Every button and tappable row is at least this.
         static let tapTarget: CGFloat = 44
         /// A control inside a sheet that does not fill the screen: iOS draws that sheet at 96 %, and 44 pt became 42.2 (2026-12-30).

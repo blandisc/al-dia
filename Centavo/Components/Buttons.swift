@@ -109,6 +109,22 @@ struct PrimaryButtonLabel: View {
     }
 
     var body: some View {
+        words
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget)
+            // The title rides with its button when the keyboard moves it.
+            .geometryGroup()
+    }
+
+    /// In the payments panel the 44 pt include the system button's own insets.
+    /// Fill the space inside the glass, keeping the words' full intrinsic height.
+    var fillingControl: some View {
+        words
+            .lineLimit(nil)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .geometryGroup()
+    }
+
+    private var words: some View {
         Group {
             if let systemImage {
                 Label(title, systemImage: systemImage)
@@ -129,9 +145,6 @@ struct PrimaryButtonLabel: View {
         // button that decides which payment stays (2026-12-24).
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget)
-        // The title rides with its button when the keyboard moves it.
-        .geometryGroup()
     }
 }
 

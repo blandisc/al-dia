@@ -31,6 +31,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var label: String
     /// When the sums were taken.
     public var takenAt: Date
+    /// The totals belong to the writer's local day. Older snapshots only have the instant.
+    private var writtenIn: TimeZone?
     public var spent: Decimal
     public var spentToday: Decimal
     public var fixedSpent: Decimal
@@ -57,11 +59,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public init(budget: Decimal?, isoCode: String?, label: String, takenAt: Date, spent: Decimal,
                 spentToday: Decimal = 0, fixedSpent: Decimal = 0, fixedToday: Decimal = 0,
                 reserved: Decimal = 0, slices: [Slice] = [], mode: AllowanceMode = .carry,
-                days: [Decimal]? = nil, startDay: Int? = nil) {
+                days: [Decimal]? = nil, startDay: Int? = nil, writtenIn: TimeZone? = nil) {
         self.budget = budget
         self.isoCode = isoCode
         self.label = label
         self.takenAt = takenAt
+        self.writtenIn = writtenIn
         self.spent = spent
         self.spentToday = spentToday
         self.fixedSpent = fixedSpent
@@ -77,10 +80,17 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public func month(at date: Date, calendar: Calendar = .current) -> WidgetSnapshot {
         var month = self
         month.takenAt = date
-        if calendar.isDate(date, inSameDayAs: takenAt) { return month }
+        month.writtenIn = calendar.timeZone
+        var writer = calendar
+        writer.timeZone = writtenIn ?? calendar.timeZone
+        let fields: Set<Calendar.Component> = [.era, .year, .month, .day]
+        let old = writer.dateComponents(fields, from: takenAt)
+        let current = calendar.dateComponents(fields, from: date)
+        if old == current { return month }
         month.spentToday = 0
         month.fixedToday = 0
-        guard !calendar.isDate(date, equalTo: takenAt, toGranularity: .month) else { return month }
+        if old.era == current.era, old.year == current.year, old.month == current.month,
+           old.isLeapMonth == current.isLeapMonth { return month }
         month.reserved = fixedSpent + reserved
         if subscriptionsSpent != nil || subscriptionsToCome != nil {
             month.subscriptionsToCome = (subscriptionsSpent ?? 0) + (subscriptionsToCome ?? 0)

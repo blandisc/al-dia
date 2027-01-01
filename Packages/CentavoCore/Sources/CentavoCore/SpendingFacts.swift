@@ -16,8 +16,15 @@ public struct SpendingRecord: Equatable, Sendable {
     /// categories add this up. A double charge is still found by `amount`: charged twice is a
     /// problem even when it gets paid back.
     public var counted: Decimal
+    /// For the double-charge note only. Marked when the panel shows this repeat or the user kept it.
+    public var capture: RecentCapture?
 
     public var name: String { displayName ?? merchant }
+
+    /// Only these records need Wallet details for the note.
+    public func isDoubleChargeCandidate(now: Date) -> Bool {
+        amount > 0 && !isFixed && now.timeIntervalSince(date) <= 3 * 86_400
+    }
 
     /// `counted` left out is all of `amount`, as for every expense that counts in full.
     public init(amount: Decimal, currencyMarker: String? = nil, merchant: String, displayName: String? = nil,
@@ -88,13 +95,15 @@ public enum SpendingFacts {
     static func doubleCharges(_ records: [SpendingRecord], now: Date,
                               money: (Decimal) -> String) -> [SpendingFact] {
         let recent = records
-            .filter { $0.amount > 0 && !$0.isFixed && now.timeIntervalSince($0.date) <= 3 * 86_400 }
+            .filter { $0.isDoubleChargeCandidate(now: now) }
             .sorted { $0.date < $1.date }
         var facts: [SpendingFact] = []
         for (index, record) in recent.enumerated() {
             guard let twin = recent[(index + 1)...].first(where: {
                 key($0.merchant) == key(record.merchant) && $0.amount == record.amount
             }), twin.date.timeIntervalSince(record.date) <= doubleChargeWindow else { continue }
+            // The note key covers a whole shop and price. Skip only the pair already handled.
+            if handledByPanel(record, twin) { continue }
             let figure = money(record.amount)
             let id = "doble|\(key(record.merchant))|\(record.amount)"
             guard !facts.contains(where: { $0.key == id }) else { continue }
@@ -108,6 +117,17 @@ public enum SpendingFacts {
             ))
         }
         return facts
+    }
+
+    private static func handledByPanel(_ first: SpendingRecord, _ second: SpendingRecord) -> Bool {
+        // A pending Wallet capture keeps its payment date. Retried after its
+        // twin was saved, the earlier payment is the one carrying the mark.
+        guard let earlier = first.capture, let later = second.capture,
+              later.markedRepeated || earlier.markedRepeated else { return false }
+        // A different payment can be the nearest match in the note's longer window.
+        return CaptureGuard.check(amount: later.amount, merchant: later.merchant, card: later.card,
+                                  at: later.date, recent: [earlier], currency: later.currency,
+                                  fromNotice: later.fromNotice) == .duplicate
     }
 
     /// One charge a month, about the same amount, for the last two months or more.
