@@ -266,9 +266,10 @@ struct ExpenseListView: View {
             // Measured here, inside the bars, and as wide as what is given, never as what it holds: outside,
             // the column of bars the iPhone Duo stands up beside another app wasn't taken away, and the
             // list ran off the window and under the buttons (owner, 2026-12-31). The scroll view takes
-            // its content's width, so a width read there stayed at the landscape one.
+            // its content's width, so a width read there stayed at the landscape one. Nothing is given yet on
+            // opening: with that zero the boleto was measured with «31» in two lines, and kept that room.
             .frame(minWidth: Theme.Space.none, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > Theme.Space.none { listWidth = $0 } }
             .readsFold($fold)
             // A sheet's keyboard is not this screen's: it shrank the list behind, and iOS put the
             // first expense on top, so closing «Nuevo gasto» left the figure out of sight

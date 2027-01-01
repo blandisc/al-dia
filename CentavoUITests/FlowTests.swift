@@ -2477,6 +2477,8 @@ final class FlowTests: XCTestCase {
         let code = require(app.descendants(matching: .any)["codigo-del-mes"], "No está el código del mes")
         XCTAssertTrue(app.staticTexts["folio"].exists || app.descendants(matching: .any)["folio"].exists,
                       "No está el folio")
+        // A line's worth of air came in between them when the width was read as zero on opening (2026-12-31).
+        XCTAssertLessThan(app.buttons["Boleto"].frame.minY - code.frame.maxY, 4, "Sobra espacio entre el boleto y sus pestañas")
         // Day 12, the demo's Cine: the middle of the 12th bar of the month's 31.
         // Measured on the bars: the element spans the content, the bars keep the list's margin. Not on
         // the window: on the closed Duo the content leaves room for the buttons at its side.
