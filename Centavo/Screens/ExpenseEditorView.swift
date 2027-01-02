@@ -1434,8 +1434,8 @@ struct ExpenseEditorView: View {
             isRefund = prefill.isRefund
             counts = !CountedAmount.isUncounted(prefill.countedAmount)
             reason = UncountedReason(rawValue: prefill.uncountedReason ?? "") ?? .reimbursed
-            // It came from Wallet, so the next one will too.
-            how = .payment
+            // Only pending Wallet payments imply another automatic capture.
+            if pendingID != nil { how = .payment }
             // «Tipo» is under «Más detalles»: open, so a refund is seen as one.
             showsDetails = prefill.isRefund || !counts
             merchant = prefill.merchant ?? ""
@@ -1445,7 +1445,8 @@ struct ExpenseEditorView: View {
             // after: what the sheet opens with is not a change the person made.
             if let supplied = prefill.category {
                 category = supplied
-                categoryAutofilled = false
+                // The purchase preview suggested «Compras». It is not a merchant rule.
+                categoryAutofilled = pendingID == nil
             } else if let suggestedCategory {
                 category = suggestedCategory
                 categoryAutofilled = true
@@ -1616,6 +1617,8 @@ struct ExpenseEditorView: View {
     /// The category the merchant brings: yours, else the catalog's guess; none clears one that
     /// was filled in. Said to VoiceOver once typing settles: it changed rows away, unsaid (2026-11-18).
     private func autofillCategory() {
+        // Reading history on presentation must not erase the preview's default.
+        if pendingID == nil, merchant.isEmpty, let supplied = prefill?.category, category == supplied { return }
         let before = category
         category = suggestedCategory ?? ""
         categoryAutofilled = suggestedCategory != nil

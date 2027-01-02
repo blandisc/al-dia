@@ -31,17 +31,14 @@ struct BackupSettingsView: View {
     /// What is being written is the password their backups already have, not a new one; and it didn't open them.
     @State private var writesTheirs = false
     @State private var isWrong = false
-    /// Counts the taps on the button that solves a failure with the password.
-    @State private var askedToWrite = 0
-    /// A scroll finishing after cancellation mustn't put the keyboard up again,
-    /// even if the fields have since reopened.
-    @State private var focusRequest: Int?
     @State private var droppingPassword = false
     @State private var hadAutomation = ThisPhone.hadAutomation
     /// The restore waiting for iCloud to finish, which goes on by itself.
     @State private var waitingForCloud: Task<Void, Never>?
     @State private var showsPrevious = false
     @State private var shownPassword: String?
+    /// Clearing a wrapped password after Face ID must not pull Change up with it.
+    @State private var revealedSize: CGSize?
 
     @State private var folderName = DailyBackup.folderName
     @State private var choosingFolder = false
@@ -60,6 +57,8 @@ struct BackupSettingsView: View {
     @State private var working = false
     /// The backup being made, from the first expense until iCloud has it (`BackupDrawing`).
     @State private var stage: BackupStage?
+    /// A retry while waiting starts with a fresh month, even if the previous key is still visible.
+    @State private var attempt = 0
     @State private var month = KeyMonth.Day.unknown()
     @State private var following: Task<Void, Never>?
     @State private var returningToOwn = false
@@ -82,7 +81,7 @@ struct BackupSettingsView: View {
     private enum PasswordField { case first, repeatPassword }
     @FocusState private var writingPassword: PasswordField?
     @State private var passwordTravel: PasswordTravel?
-    @State private var passwordInView = false
+    @State private var leavingEditor: PasswordEditor?
 
     @State private var choosingFile = false
     @State private var fileToOpen: URL?
@@ -167,21 +166,17 @@ struct BackupSettingsView: View {
     }
 
     /// The form itself. Apart from `body`: the CI's compiler gives up on one long chain.
-    /// The button that asks for the password can be a screen away from it (large text): it comes into view.
     private var form: some View {
-        ScrollViewReader { reader in
-            sections
-                .onChange(of: askedToWrite) { showPassword(reader) }
-                .task(id: scenePhase) {
-                    guard scenePhase == .active else { return }
-                    #if DEBUG
-                    if DemoData.backupSample { return }
-                    #endif
-                    let changes = NotificationCenter.default.notifications(named: .NSUbiquityIdentityDidChange)
-                    await refreshCloud()
-                    for await _ in changes { await refreshCloud() }
-                }
-        }
+        sections
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                #if DEBUG
+                if DemoData.backupSample { return }
+                #endif
+                let changes = NotificationCenter.default.notifications(named: .NSUbiquityIdentityDidChange)
+                await refreshCloud()
+                for await _ in changes { await refreshCloud() }
+            }
     }
 
     /// Drive may have been turned back on in Settings. Wait for the folder lookup, not just the account change.
@@ -200,45 +195,27 @@ struct BackupSettingsView: View {
         }
     }
 
-    /// A row out of the screen can't take the keyboard, so it is brought first.
-    private func showPassword(_ reader: ScrollViewProxy) {
-        // «Poner contraseña» and a retry request the keyboard. Just looking at the
-        // fields must never schedule a second movement (or a scroll after closing).
-        guard passwordOpen else { return }
-        let request = askedToWrite
-        focusRequest = request
-        func write() {
-            // Once the section is there.
-            guard focusRequest == request, passwordOpen else { return }
-            focusRequest = nil
-            writingPassword = .first
-        }
-        if passwordInView {
-            write()
-        } else {
-            // The row is permanent, even before the fields unfold.
-            withAnimation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: isStill)) {
-                reader.scrollTo(Self.passwordRow, anchor: .top)
-            } completion: { write() }
-        }
-    }
-
-    private static let passwordRow = "respaldo-contrasena"
-
     private var sections: some View {
-        Form {
-            statusSection
-            asideSection
-            notSetUpSection
-            waitingSection
-            howSection
-            automationSection
-            restoreSection
-            copiesSection
+        // A non-lazy stack keeps even an offscreen field available for focus. The
+        // keyboard scrolls to it once, without a separate scroll-to-top animation.
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                statusSection
+                asideSection
+                notSetUpSection
+                waitingSection
+                howSection
+                automationSection
+                restoreSection
+                copiesSection
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.Space.screen)
+            .padding(.vertical, Theme.Space.xxl)
         }
         .ticketForm()
-        .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: stage)
         .foregroundStyle(Theme.ink)
+        .onChange(of: dynamicTypeSize) { revealedSize = nil }
         .navigationBarTitleDisplayMode(.inline)
         .ticketBarTitle("Respaldo")
         // Not swiped away halfway through a restore: closing it then left the welcome unmarked
@@ -263,9 +240,10 @@ struct BackupSettingsView: View {
         }
         .onDisappear {
             shownPassword = nil
+            revealedSize = nil
             isHere = false
             following?.cancel()
-            focusRequest = nil
+            leavingEditor = nil
             passwordTravel = nil
             askingToRestore?.cancel()
             // Nobody would see it replace everything minutes later (independent review, 2026-12-26).
@@ -345,9 +323,8 @@ struct BackupSettingsView: View {
     /// A restored phone without a daily backup: said here until it's set up, and in «Hoy».
     @ViewBuilder private var notSetUpSection: some View {
         if notSetUp && !isReady {
-            Section {
+            BackupCard {
                 NoteText(BackupSetupReminder.text, color: Theme.ink)
-                    .padding(.vertical, Theme.Space.xxs)
                     .accessibilityIdentifier("respaldo-sin-configurar")
                     // Seen here, «Hoy» doesn't repeat it for a week.
                     .onAppear { DailyBackup.sayLater() }
@@ -361,7 +338,6 @@ struct BackupSettingsView: View {
             } footer: {
                 HintText("La contraseña y la carpeta no viajan en el respaldo.")
             }
-            .listRowBackground(Theme.surface)
         }
     }
 
@@ -369,33 +345,57 @@ struct BackupSettingsView: View {
         changingPassword || (!hasPassword && (!hasCloud || wantsPassword))
     }
 
-    private var passwordSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text("Contraseña").ticketCaption()
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, Theme.Size.rowInset)
-            passwordFields
-                .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: passwordProblem == nil)
-                .padding(.horizontal, Theme.Size.rowInset)
-                .ticketPanel()
-            passwordHint.padding(.horizontal, Theme.Size.rowInset)
-        }
-        .padding(.bottom, Theme.Space.xl)
+    /// Freeze only presentation while the fields close. The passwords themselves
+    /// are cleared immediately, even on a reversal or on leaving the app.
+    private struct PasswordEditor {
+        let changing: Bool
+        let existing: Bool
+        let cancellable: Bool
+        let problem: String?
+        let fromRetry: Bool
+        let retry: DailyBackup.Failure.Fix?
+    }
+
+    private var editor: PasswordEditor {
+        if let leavingEditor { return leavingEditor }
+        let fix = stage == nil ? pendingFix : nil
+        return PasswordEditor(changing: hasPassword, existing: writesTheirs,
+                              cancellable: hasCloud || wantsPassword, problem: passwordProblem,
+                              fromRetry: fixing && wantsPassword, retry: fix == .folder ? nil : fix)
     }
 
     private var passwordFields: some View {
-        BackupPasswordRows {
-            passwordField.frame(minHeight: Theme.Size.tapTarget)
-            if !writesTheirs {
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
+            if !hasCloud && !editor.changing {
                 Divider()
-                SecureField("Repítela", text: $repeated, prompt: Text("Repítela").foregroundStyle(Theme.faint))
-                    .font(.ticket(.field))
+                if let retry = editor.retry {
+                    fixes(retry).padding(.vertical, Theme.Size.formRowAir)
+                } else {
+                    Button { writingPassword = .first } label: {
+                        LinkActionLabel("Poner contraseña", alignment: .leading)
+                    }
+                    .disabled(working)
+                    .accessibilityIdentifier("respaldo-poner-contrasena")
+                    .padding(.vertical, Theme.Size.formRowAir)
+                }
+            }
+            Divider()
+            passwordControls
+                .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: editor.problem == nil)
+            passwordHint.padding(.bottom, Theme.Size.formRowAir)
+        }
+    }
+
+    private var passwordControls: some View {
+        BackupPasswordRows {
+            passwordField
+            if !editor.existing {
+                Divider()
+                secureEntry("Repítela", text: $repeated, prompt: Text("Repítela"), field: .repeatPassword)
                     .textContentType(.newPassword)
-                    .focused($writingPassword, equals: .repeatPassword)
-                    .frame(minHeight: Theme.Size.tapTarget)
                     .accessibilityIdentifier("respaldo-repite")
             }
-            if let problem = passwordTravel?.leavingProblem ?? passwordProblem {
+            if let problem = editor.problem {
                 NoteText(problem, color: Theme.danger)
                     .accessibilityIdentifier("respaldo-contrasena-problema")
             }
@@ -411,7 +411,7 @@ struct BackupSettingsView: View {
                 if voiceOver, let problem { AccessibilityNotification.Announcement(problem).post() }
             }
             .accessibilityIdentifier("respaldo-guardar-contrasena")
-            if hasPassword {
+            if editor.changing {
                 Divider()
                 Button(action: cancelChanging) {
                     Text("Conservar la contraseña")
@@ -420,7 +420,7 @@ struct BackupSettingsView: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
                 }
                 .accessibilityIdentifier("respaldo-cancelar-cambio")
-            } else if writesTheirs {
+            } else if editor.existing {
                 Divider()
                 Button { newPassword = ""; fold { writesTheirs = false } } label: {
                     Text("No la recuerdo: crear una nueva")
@@ -429,7 +429,7 @@ struct BackupSettingsView: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.tapTarget, alignment: .leading)
                 }
                 .accessibilityIdentifier("respaldo-no-la-recuerdo")
-            } else if hasCloud || wantsPassword {
+            } else if editor.cancellable {
                 Divider()
                 Button(action: cancelChanging) {
                     Text("Seguir sin contraseña")
@@ -443,9 +443,9 @@ struct BackupSettingsView: View {
     }
 
     @ViewBuilder private var passwordHint: some View {
-        if hasPassword {
+        if editor.changing {
             HintText("Los respaldos que ya tienes se abren con la contraseña anterior.")
-        } else if writesTheirs {
+        } else if editor.existing {
             HintText("Es la que abre los respaldos que ya tienes.")
         } else {
             HintText("La contraseña se usará en los próximos respaldos. Guárdala también en la app Contraseñas.")
@@ -453,74 +453,127 @@ struct BackupSettingsView: View {
     }
 
     private var passwordField: some View {
-        SecureField("Contraseña", text: $newPassword, prompt: passwordPrompt.foregroundStyle(Theme.faint))
-            .font(.ticket(.field))
-            .textContentType(writesTheirs ? .password : .newPassword)
-            .focused($writingPassword, equals: .first)
+        secureEntry("Contraseña", text: $newPassword, prompt: passwordPrompt, field: .first)
+            .textContentType(editor.existing ? .password : .newPassword)
             .onChange(of: newPassword) { isWrong = false }
-            .onScrollVisibilityChange { passwordInView = $0 }
-            .onDisappear { passwordInView = false }
+            .onChange(of: passwordOpen, initial: true) { _, open in
+                if open && editor.fromRetry { writingPassword = .first }
+            }
             .accessibilityIdentifier("respaldo-contrasena")
     }
 
+    /// A native prompt is limited to one line. Let the same words wrap at
+    /// large sizes and keep their height when the first bullet replaces them.
+    private func secureEntry(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text,
+                             field: PasswordField) -> some View {
+        ZStack(alignment: .leading) {
+            prompt
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(text.wrappedValue.isEmpty ? Theme.Opacity.visible : Theme.Opacity.hidden)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            SecureField(title, text: text, prompt: Text(verbatim: ""))
+                .textFieldStyle(.plain)
+                .focused($writingPassword, equals: field)
+                // With the keyboard up, «Guardar contraseña» can sit behind it: Return moves on and then saves.
+                .submitLabel(field == .first && !editor.existing ? .next : .done)
+                .onSubmit { submitPassword(from: field) }
+                .accessibilityHint(prompt)
+        }
+        .font(.ticket(.field))
+        .frame(minHeight: Theme.Size.tapTarget)
+        .contentShape(Rectangle())
+        .onTapGesture { writingPassword = field }
+    }
+
     private var passwordPrompt: Text {
-        writesTheirs ? Text("Tu contraseña de siempre") : Text("Contraseña, mínimo \(Self.minimumLength)")
+        editor.existing ? Text("Tu contraseña de siempre") : Text("Contraseña, mínimo \(Self.minimumLength)")
     }
 
     /// Whether the person's expenses are safe, first of all, and the one thing to do about it (A2,
     /// 2026-12-22): the screen opened on the password.
     private var statusSection: some View {
-        Section {
-            // One on top of the other, so what it said is gone before what it says comes in.
-            ZStack(alignment: .topLeading) {
-                // The room of the longest one from the start, or the drawing and the button jump as it goes on.
-                if stage != nil {
-                    ForEach([BackupStage.preparing, .uploading, .waiting, .slow], id: \.self) { one in
-                        words(title: String(localized: one.title), detail: one.detail.map { String(localized: $0) } ?? "").hidden()
-                    }
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                statusHeading
+                if stage == nil, !isLostFolder, pendingFix == .folder {
+                    fixes(.folder).padding(.horizontal, Theme.Size.rowInset)
                 }
-                statusWords
-                    .id(stage)
-                    .transition(isStill ? .identity : Self.takesTurns)
+                if let warning = BackupSetupReminder.openingWarning(hasCloud: hasCloud, hasPassword: hasPassword, hasBackup: last != nil),
+                   pendingFix != .theirPassword {
+                    WarningText(warning)
+                        .padding(.horizontal, Theme.Size.rowInset)
+                        .accessibilityIdentifier("respaldo-solo-aqui")
+                }
             }
-            .plainRowInsets()
-            if let stage {
-                BackupDrawing(stage: stage, days: month)
-                    .plainRowInsets()
-                    .transition(.opacity)
+            if isLostFolder {
+                lostFolderButtons
+            } else if standing != .notSetUp {
+                backUpButton
             }
-            if isLostFolder { lostFolderButtons } else if standing != .notSetUp { backUpButton }
-            // For whoever helps, small and last.
             if stage == nil, let code = failureCode {
                 HintText(code)
-                    .plainRowInsets()
+                    .padding(.horizontal, Theme.Size.rowInset)
                     .accessibilityIdentifier("respaldo-codigo")
             }
         }
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+    }
+
+    /// Measure the captions at this width and type size before the first tap.
+    /// The key occupies the same space at rest, through upload and on completion.
+    private var statusHeading: some View {
+        VStack(spacing: Theme.Space.xs) {
+            ZStack(alignment: .leading) {
+                if showsDrawing {
+                    ForEach([BackupStage.preparing, .uploading, .waiting, .slow, .done], id: \.self) { one in
+                        words(title: String(localized: one.title),
+                              detail: one.detail.map { String(localized: $0) } ?? uploadedText(when: today, place: DailyBackup.placeInWords))
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                }
+                words(title: stage.map { String(localized: $0.title) } ?? standing.title,
+                      detail: stage?.detail.map { String(localized: $0) } ?? lastText)
+                    .id(stage)
+                    .transition(isStill ? .identity : Self.takesTurns)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(Theme.Motion.animation(Theme.Motion.fold, reduceMotion: isStill), value: stage)
+            if showsDrawing {
+                let drawingID = stage == nil ? nil : attempt
+                ZStack {
+                    BackupDrawing(stage: stage ?? (standing == .safe ? .done : .waiting), days: month)
+                        .id(drawingID)
+                        .transition(isStill ? .identity : .opacity)
+                }
+                .animation(Theme.Motion.animation(Theme.Motion.quick, reduceMotion: isStill), value: drawingID)
+            }
+        }
+        .padding(.horizontal, Theme.Size.rowInset)
+    }
+
+    private var showsDrawing: Bool {
+        stage != nil || (isReady && !isLostFolder)
     }
 
     private var backUpButton: some View {
         Button(action: backUpNow) {
-            if working, stage == nil {
-                ProgressView().frame(maxWidth: .infinity, minHeight: Theme.Size.capsuleLabel)
-            } else {
+            ZStack {
                 // On a closed Duo at the largest type the icon cut off even the first word (2026-12-31).
                 // One label, never a ViewThatFits: inside the glass it kept the icon alone and grew to fill the
                 // screen with the text at its normal size (2027-01-01).
                 PrimaryButtonLabel("Respaldar ahora", systemImage: dynamicTypeSize.isAccessibilitySize ? nil : "arrow.clockwise.icloud")
+                    .opacity(working && stage == nil ? Theme.Opacity.hidden : Theme.Opacity.visible)
+                if working, stage == nil { ProgressView() }
             }
         }
         .ticketProminent()
         // Off until it is up (Torre, 2026-12-27). It lights again if it fails or iCloud has no network.
         .disabled(stage?.isBusy ?? working)
-        .listRowInsets(Self.mainButtonInsets)
         .accessibilityLabel("Respaldar ahora")
         .accessibilityIdentifier("respaldo-ahora")
     }
-
-    private static let mainButtonInsets = EdgeInsets(top: Theme.Space.l, leading: Theme.Space.none, bottom: Theme.Space.none, trailing: Theme.Space.none)
 
     /// The picked folder doesn't open: backing up now would only fail again, so what solves it takes its place (Torre, 2026-12-27).
     private var isLostFolder: Bool { stage == nil && pendingFix == .folder && DailyBackup.lastFailureReason?.failure == .folderGone }
@@ -531,13 +584,10 @@ struct BackupSettingsView: View {
         }
         .ticketProminent()
         .disabled(working)
-        .listRowInsets(Self.mainButtonInsets)
         .accessibilityIdentifier(canReturnToOwn ? "respaldo-usar-propia" : "respaldo-resolver")
         if canReturnToOwn {
             Button { solve(.folder) } label: { LinkActionLabel("Elegir otra carpeta") }
-                .buttonStyle(.borderless)
                 .disabled(working)
-                .plainRowInsets()
                 .accessibilityIdentifier("respaldo-resolver")
         }
     }
@@ -547,28 +597,6 @@ struct BackupSettingsView: View {
     private static let takesTurns = AnyTransition.asymmetric(
         insertion: .opacity.animation(.smooth(duration: Theme.Motion.Key.clears).delay(Theme.Motion.Key.hushes)),
         removal: .opacity.animation(.smooth(duration: Theme.Motion.Key.hushes)))
-
-    private var statusWords: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            words(title: stage.map { String(localized: $0.title) } ?? standing.title,
-                  detail: stage?.detail.map { String(localized: $0) } ?? lastText)
-            if stage == nil, !isLostFolder, let fix = pendingFix { fixes(fix) }
-            if let warning = BackupSetupReminder.openingWarning(hasCloud: hasCloud, hasPassword: hasPassword, hasBackup: last != nil),
-               pendingFix != .theirPassword {
-                WarningText(warning)
-                    .accessibilityIdentifier("respaldo-solo-aqui")
-                // A failed backup already has its own retry action. Otherwise just focus the existing form.
-                if pendingFix != .ownPassword {
-                    Button { askedToWrite += 1 } label: {
-                        LinkActionLabel("Poner contraseña", alignment: .leading)
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(working)
-                    .accessibilityIdentifier("respaldo-poner-contrasena")
-                }
-            }
-        }
-    }
 
     private func words(title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -586,12 +614,10 @@ struct BackupSettingsView: View {
     private func fixes(_ fix: DailyBackup.Failure.Fix) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.none) {
             Button { solve(fix) } label: { LinkActionLabel(Self.title(of: fix), alignment: .leading) }
-                .buttonStyle(.borderless)
-                .disabled(working)
+                .disabled(working || (fix != .folder && hasCloud && passwordOpen && !editor.fromRetry))
                 .accessibilityIdentifier("respaldo-resolver")
             if fix == .folder, canReturnToOwn {
                 Button(action: useOwnFolder) { LinkActionLabel("Usar la de Spendiem en iCloud", alignment: .leading) }
-                    .buttonStyle(.borderless)
                     .disabled(working)
                     .accessibilityIdentifier("respaldo-usar-propia")
             }
@@ -609,85 +635,77 @@ struct BackupSettingsView: View {
     /// The last backup was written apart: what happened and the two ways out.
     @ViewBuilder private var asideSection: some View {
         if let aside {
-            Section {
+            BackupCard {
                 asideNote(aside)
                 trustButton
                 restoreInsteadButton
             } footer: {
                 HintText(Self.asideHint)
             }
-            .listRowBackground(Theme.surface)
         }
     }
 
-    /// Where it is kept, its password and how it runs by itself: a row each.
-    /// One stable Form row. Inserting a section and removing separate rows gave
-    /// the list its own animation on top of the fold, with different end times.
     private var howSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
             TimelineView(.animation(paused: passwordTravel == nil)) { _ in
-                let end: Double = passwordOpen ? 1 : 0
-                let position = isStill ? end : passwordTravel?.position(at: CACurrentMediaTime()) ?? end
-                passwordPanel(at: position)
-                    .onChange(of: position == end, initial: true) { _, finished in
-                        if finished, passwordTravel != nil { passwordTravel = nil }
+                let frame = isStill ? nil : passwordTravel?.frame(at: CACurrentMediaTime())
+                passwordPanel(room: frame?.room ?? (passwordOpen ? 1 : 0),
+                              actions: hasPassword ? (frame?.actions ?? 1) : 0)
+                    .onChange(of: frame?.finished, initial: true) { _, finished in
+                        if passwordTravel != nil, finished == true || isStill {
+                            passwordTravel = nil
+                            leavingEditor = nil
+                        }
                     }
             }
             .transaction { transaction in
                 if passwordTravel != nil {
-                    transaction.animation = nil
                     transaction.disablesAnimations = true
+                    transaction.animation = nil
                 }
             }
-            .buttonStyle(.plain)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .id(Self.passwordRow)
-        } footer: {
-            HintText(folderHint)
+            HintText(folderHint).padding(.horizontal, Theme.Size.rowInset)
         }
     }
 
-    private func passwordPanel(at position: Double) -> some View {
-        let frame = PasswordTravel.Frame(position: position)
+    /// Both entry points can be present after a failed backup. Keep the retry
+    /// below the fields when the person taps the ordinary row just above it.
+    private func passwordPanel(room: CGFloat, actions: CGFloat) -> some View {
+        let below = (passwordOpen || room > 0) && !editor.fromRetry
         return VStack(spacing: Theme.Space.none) {
-            PasswordRoom(share: frame.room) {
-                if passwordOpen || frame.room > 0 {
-                    passwordSection
-                        .opacity(frame.fields)
-                        .allowsHitTesting(passwordOpen && frame.fields > 0)
-                        .accessibilityHidden(!passwordOpen || frame.room < 1)
+            BackupPasswordPanel(room: room, actions: actions, open: passwordOpen) {
+                whereRow.padding(.vertical, Theme.Size.formRowAir)
+                if hasCloud {
+                    rowDivider
+                    ownPasswordRow.padding(.vertical, Theme.Size.formRowAir)
+                    if !below { retryRow(actions: actions) }
+                }
+            } saved: {
+                rowDivider
+                passwordRows
+            } fields: {
+                passwordFields
+            }
+            if hasCloud && below { retryRow(actions: actions) }
+        }
+        .padding(.horizontal, Theme.Size.rowInset)
+        .ticketPanel()
+    }
+
+    @ViewBuilder private func retryRow(actions: CGFloat) -> some View {
+        if let retry = editor.retry {
+            // When saving also retries the backup, retire its action while the
+            // saved-password actions arrive, without dropping a whole row at the end.
+            let retiring = passwordTravel?.saved == true && (stage != nil || pendingFix != retry)
+            PasswordRoom(share: retiring ? 1 - actions : 1) {
+                VStack(spacing: Theme.Space.none) {
+                    Divider()
+                    fixes(retry).padding(.vertical, Theme.Size.formRowAir)
                 }
             }
             .clipped()
-            .contentShape(Rectangle())
-            VStack(spacing: Theme.Space.none) {
-                whereRow
-                    .padding(.vertical, Theme.Size.formRowAir)
-                PasswordRoom(share: 1 - frame.room) {
-                    // Once folded they leave: an invisible row could still be read and tapped by VoiceOver.
-                    if !passwordOpen || frame.room < 1 {
-                        VStack(spacing: Theme.Space.none) {
-                            if hasCloud {
-                                rowDivider
-                                ownPasswordRow.padding(.vertical, Theme.Size.formRowAir)
-                            }
-                            if hasPassword {
-                                rowDivider
-                                passwordRows
-                            }
-                        }
-                        .opacity(frame.options)
-                        .allowsHitTesting(!passwordOpen && frame.options > 0)
-                        .accessibilityHidden(passwordOpen || frame.room > 0)
-                    }
-                }
-                .clipped()
-                .contentShape(Rectangle())
-            }
-            .padding(.horizontal, Theme.Size.rowInset)
-            .ticketPanel()
+            .allowsHitTesting(!retiring)
+            .accessibilityHidden(retiring)
         }
     }
 
@@ -739,14 +757,20 @@ struct BackupSettingsView: View {
 
     private var ownPasswordRow: some View {
         Button {
-            if hasPassword { droppingPassword = true } else { changePasswordPanel { wantsPassword = true } }
+            if passwordOpen { cancelChanging() }
+            else if hasPassword { droppingPassword = true }
+            else { changePasswordPanel { wantsPassword = true } }
         } label: {
             IconRow("Usar mi propia contraseña", systemImage: "lock", endsInWords: true) {
-                Text(hasPassword ? "Sí" : "No")
-                    .font(.ticket(.detail))
-                    .foregroundStyle(Theme.muted)
+                ZStack(alignment: .trailing) {
+                    Text("Sí").hidden()
+                    Text(hasPassword ? "Sí" : "No")
+                }
+                .font(.ticket(.detail))
+                .foregroundStyle(Theme.muted)
             }
         }
+        .disabled((hasPassword || editor.fromRetry) && (passwordOpen || passwordTravel != nil))
         .accessibilityHint(hasPassword ? "Deja de usar tu contraseña para los respaldos nuevos" : "Solo quien la sepa podrá abrir tus respaldos")
         .accessibilityIdentifier("respaldo-propia")
     }
@@ -758,7 +782,7 @@ struct BackupSettingsView: View {
     /// Only where it ran: the automation of 21:00 isn't needed any more.
     @ViewBuilder private var automationSection: some View {
         if hadAutomation, isReady {
-            Section {
+            BackupCard {
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text("Ya puedes borrar la automatización")
                         .font(.ticket(.bodyStrong))
@@ -767,7 +791,6 @@ struct BackupSettingsView: View {
                         .accessibilityAddTraits(.isHeader)
                     NoteText("El respaldo se hace solo cuando abres la app. En Atajos, abre Automatización y borra la que respalda cada noche. Si la dejas, no pasa nada.")
                 }
-                .padding(.vertical, Theme.Space.xs)
                 .accessibilityElement(children: .combine)
                 Button {
                     UserDefaults.standard.removeObject(forKey: ThisPhone.automationKey)
@@ -775,25 +798,22 @@ struct BackupSettingsView: View {
                 } label: { LinkActionLabel("Entendido, cerrar", alignment: .leading) }
                     .accessibilityIdentifier("respaldo-automatizacion")
             }
-            .listRowBackground(Theme.surface)
         }
     }
 
     /// A restore that waits for iCloud says so and can be stopped; nothing has changed yet.
     @ViewBuilder private var waitingSection: some View {
         if waitingForCloud != nil {
-            Section {
+            BackupCard {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
                     NoteText("iCloud está bajando tus gastos. En cuanto termine, se restaura tu respaldo. Si sales de aquí, no se restaura.", color: Theme.ink)
                     Spacer(minLength: Theme.Space.none)
                     ProgressView().accessibilityHidden(true)
                 }
-                .padding(.vertical, Theme.Space.xs)
                 .accessibilityIdentifier("respaldo-esperando")
                 Button { stopWaiting() } label: { LinkActionLabel("No restaurar", alignment: .leading) }
                     .accessibilityIdentifier("respaldo-no-restaurar")
             }
-            .listRowBackground(Theme.surface)
         }
     }
 
@@ -803,26 +823,35 @@ struct BackupSettingsView: View {
     }
 
     @ViewBuilder private var passwordRows: some View {
-            Button {
-                Task { await reveal() }
-            } label: {
-                IconRow("Ver contraseña", systemImage: "faceid", endsInWords: true) {
-                    if let shownPassword {
-                        Text(shownPassword)
-                            .font(.ticket(.footnote))
-                            .foregroundStyle(Theme.ink)
-                            .textSelection(.enabled)
-                    }
+        Button {
+            Task { await reveal() }
+        } label: {
+            IconRow("Ver contraseña", systemImage: "faceid", endsInWords: true) {
+                if let shownPassword {
+                    Text(shownPassword)
+                        .font(.ticket(.footnote))
+                        .foregroundStyle(Theme.ink)
+                        .textSelection(.enabled)
                 }
             }
-            .accessibilityIdentifier("respaldo-ver-contrasena")
-            .padding(.vertical, Theme.Size.formRowAir)
-            rowDivider
-            Button { Task { await startChanging() } } label: {
-                IconRow("Cambiar contraseña", systemImage: "key") { EmptyView() }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                if shownPassword != nil { revealedSize = size }
+                else if size.width != revealedSize?.width { revealedSize = nil }
             }
-            .accessibilityIdentifier("respaldo-cambiar-contrasena")
-            .padding(.vertical, Theme.Size.formRowAir)
+            .frame(minHeight: shownPassword == nil ? revealedSize?.height : nil)
+        }
+        .disabled(passwordOpen || passwordTravel != nil)
+        .accessibilityIdentifier("respaldo-ver-contrasena")
+        .padding(.vertical, Theme.Size.formRowAir)
+        rowDivider
+        Button {
+            if changingPassword { cancelChanging() }
+            else { Task { await startChanging() } }
+        } label: {
+            IconRow("Cambiar contraseña", systemImage: "key") { EmptyView() }
+        }
+        .accessibilityIdentifier("respaldo-cambiar-contrasena")
+        .padding(.vertical, Theme.Size.formRowAir)
     }
 
     /// Why the last backup went apart, in one line; what to do about it are the two rows under
@@ -833,7 +862,6 @@ struct BackupSettingsView: View {
                 .accessibilityAddTraits(.isHeader)
             NoteText(Self.asideText(aside), color: Theme.ink)
         }
-        .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("respaldo-aparte")
     }
@@ -914,7 +942,7 @@ struct BackupSettingsView: View {
     /// doesn't show them (2026-11-11): each can be restored, taken out to Archivos or deleted.
     @ViewBuilder private var copiesSection: some View {
         if !copies.isEmpty {
-            Section {
+            BackupCard {
                 ForEach(copies) { copy in
                     Menu {
                         Button("Restaurar", systemImage: "clock.arrow.circlepath") { Task { await restoreCopy(copy) } }
@@ -936,7 +964,6 @@ struct BackupSettingsView: View {
             } footer: {
                 HintText("Lo que había en este iPhone antes de restaurar. Se abren con la contraseña que tenías ese día.")
             }
-            .listRowBackground(Theme.surface)
         }
     }
 
@@ -953,7 +980,7 @@ struct BackupSettingsView: View {
     }
 
     private var restoreSection: some View {
-        Section {
+        BackupCard {
             Button { Task { await startRestoring() } } label: {
                 IconRow("Restaurar respaldo", systemImage: "clock.arrow.circlepath") { EmptyView() }
             }
@@ -970,7 +997,6 @@ struct BackupSettingsView: View {
         } footer: {
             HintText("Antes de restaurar ves de qué día es y cuántos gastos trae. Nada cambia hasta que confirmas.")
         }
-        .listRowBackground(Theme.surface)
     }
 
     #if DEBUG
@@ -1022,8 +1048,9 @@ struct BackupSettingsView: View {
             folderPurpose = .backup
             choosingFolder = true
         case .ownPassword, .theirPassword:
+            // An existing field can take focus now. A new one takes it at insertion.
+            if passwordOpen { writingPassword = .first }
             changePasswordPanel { wantsPassword = true; writesTheirs = fix == .theirPassword }
-            askedToWrite += 1
         }
     }
 
@@ -1054,6 +1081,15 @@ struct BackupSettingsView: View {
         return DailyBackup.lastFailureCode()
     }
 
+    private var today: String {
+        let time = AppClock.now.formatted(date: .omitted, time: .shortened)
+        return String(localized: "hoy, \(time)")
+    }
+
+    private func uploadedText(when: String, place: String?) -> String {
+        place.map { String(localized: "Último respaldo: \(when), en \($0).") } ?? String(localized: "Último respaldo: \(when), en iCloud.")
+    }
+
     private var lastText: String {
         guard let last else { return DailyBackup.firstText(isReady: isReady) }
         let time = last.formatted(date: .omitted, time: .shortened)
@@ -1063,7 +1099,7 @@ struct BackupSettingsView: View {
         case .uploading: text = String(localized: "Último respaldo: \(when). Guardado, aún no sube a iCloud.").withSingleStops
         case .failed: text = String(localized: "Último respaldo: \(when). Guardado en el iPhone, pero no pudo subir a iCloud: revisa que tengas espacio.").withSingleStops
         case .local: text = String(localized: "Último respaldo: \(when). Está solo en este iPhone: elige una carpeta en iCloud Drive.").withSingleStops
-        case .uploaded: text = DailyBackup.lastPlace.map { String(localized: "Último respaldo: \(when), en \($0).") } ?? String(localized: "Último respaldo: \(when), en iCloud.")
+        case .uploaded: text = uploadedText(when: when, place: DailyBackup.lastPlace)
         case nil: text = String(localized: "Último respaldo: \(when)")
         }
         if let failed = DailyBackup.lastFailure, failed > last {
@@ -1087,6 +1123,14 @@ struct BackupSettingsView: View {
             case .success(false): isWrong = true
             case .failure(let error): fail("No se guardó la contraseña", message(for: error))
             }
+        }
+    }
+
+    private func submitPassword(from field: PasswordField) {
+        if field == .first && !editor.existing {
+            writingPassword = .repeatPassword
+        } else if passwordIsValid && !working {
+            keepPassword()
         }
     }
 
@@ -1138,6 +1182,7 @@ struct BackupSettingsView: View {
         }.value
         guard dropped else { return fail("No se quitó la contraseña", String(localized: "Sigue como estaba. Intenta otra vez.")) }
         shownPassword = nil
+        revealedSize = nil
         fold { hasPassword = false }
     }
 
@@ -1164,12 +1209,11 @@ struct BackupSettingsView: View {
     }
 
     private func cancelChanging() {
-        fixing = false
         closePasswordPanel(saved: false)
+        fixing = false
     }
 
     private func closePasswordPanel(saved: Bool) {
-        focusRequest = nil
         writingPassword = nil
         changePasswordPanel {
             newPassword = ""
@@ -1183,15 +1227,15 @@ struct BackupSettingsView: View {
 
     private func changePasswordPanel(_ change: () -> Void) {
         let wasOpen = passwordOpen
-        let problem = passwordProblem
+        let before = editor
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             change()
             guard wasOpen != passwordOpen else { return }
-            let now = CACurrentMediaTime()
-            passwordTravel = PasswordTravel.starting(at: now, from: passwordTravel, opening: passwordOpen,
-                                                     still: isStill, problem: problem)
+            passwordTravel = PasswordTravel.starting(at: CACurrentMediaTime(), from: passwordTravel, opening: passwordOpen,
+                                                     still: isStill, saved: hasPassword && !before.changing)
+            leavingEditor = !passwordOpen && passwordTravel != nil ? before : nil
         }
     }
 
@@ -1215,7 +1259,7 @@ struct BackupSettingsView: View {
     }
 
     private func reveal() async {
-        if shownPassword != nil { shownPassword = nil; return }
+        if shownPassword != nil { shownPassword = nil; revealedSize = nil; return }
         if await BackupPassword.unlock(reason: String(localized: "Para mostrar la contraseña del respaldo.")) {
             shownPassword = BackupPassword.read()
         }
@@ -1277,11 +1321,14 @@ struct BackupSettingsView: View {
 
     private func look() async -> DailyBackup.CloudState? { await Task.detached { DailyBackup.cloudState() }.value }
 
-    /// The list slides its rows by itself, even with no animation asked for: without movement it is told not to.
+    /// Reduced motion also cancels the heading and drawing transitions.
     private func show(_ next: BackupStage?) {
         var how = Transaction()
         how.disablesAnimations = isStill
-        withTransaction(how) { stage = next }
+        withTransaction(how) {
+            if next == .preparing { attempt += 1 }
+            stage = next
+        }
     }
 
     private func say(_ next: BackupStage?) {
@@ -1655,7 +1702,75 @@ struct BackupSettingsView: View {
     }
 }
 
-/// The password card is drawn inside one Form row with its system insets removed.
+/// Keep the header and footer near their own card. The outer stack supplies
+/// the larger space between sections, regardless of which ones are present.
+private struct BackupCard<Content: View, Header: View, Footer: View>: View {
+    let content: Content
+    let header: Header
+    let footer: Footer
+
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header = { EmptyView() },
+         @ViewBuilder footer: () -> Footer = { EmptyView() }) {
+        self.content = content()
+        self.header = header()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            header.padding(.horizontal, Theme.Size.rowInset)
+            VStack(alignment: .leading, spacing: Theme.Space.none) {
+                Group(subviews: content) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider() }
+                        row
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, Theme.Size.formRowAir)
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.Size.rowInset)
+            .ticketPanel()
+            footer.padding(.horizontal, Theme.Size.rowInset)
+        }
+    }
+}
+
+/// Only the windows below the trigger change height. The full-size contents
+/// stay at the top and are opaque even at the very first exposed pixel.
+struct BackupPasswordPanel<Header: View, Saved: View, Fields: View>: View {
+    let room: CGFloat
+    let actions: CGFloat
+    let open: Bool
+    @ViewBuilder let header: Header
+    @ViewBuilder let saved: Saved
+    @ViewBuilder let fields: Fields
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
+            header
+            if actions > 0 {
+                PasswordRoom(share: actions) {
+                    VStack(spacing: Theme.Space.none) { saved }
+                }
+                .clipped()
+                .allowsHitTesting(actions == 1)
+                .accessibilityHidden(actions < 1)
+            }
+            if open || room > 0 {
+                PasswordRoom(share: room) {
+                    VStack(spacing: Theme.Space.none) { fields }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .allowsHitTesting(open)
+                .accessibilityHidden(!open || room < 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct BackupPasswordRows<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -1665,41 +1780,42 @@ struct BackupPasswordRows<Content: View>: View {
     }
 }
 
-/// Both pieces follow one clock, including on reversal. Keep the outgoing
-/// validation line's space while clearing the actual password immediately.
+/// A reversal retraces the same curve from its current position. On the first
+/// save, reveal the new actions only after the fields have fully retracted.
 struct PasswordTravel {
     let start: Double
     let origin: Double
     let opening: Bool
-    var leavingProblem: String?
+    var saved = false
 
     static func starting(at now: Double, from previous: Self?, opening: Bool, still: Bool,
-                         problem: String? = nil) -> Self? {
+                         saved: Bool = false) -> Self? {
         guard !still else { return nil }
         let origin = previous?.position(at: now) ?? (opening ? 0 : 1)
-        return Self(start: now, origin: origin, opening: opening, leavingProblem: opening ? nil : problem)
+        return Self(start: now, origin: origin, opening: opening, saved: saved)
     }
+
+    private var closingDuration: Double { Theme.Motion.foldSeconds - Theme.Motion.revealOutSeconds }
 
     func position(at now: Double) -> Double {
         let elapsed = max(0, now - start)
-        let duration = Theme.Motion.foldSeconds
-        return opening ? min(1, origin + elapsed / duration)
-            : max(0, origin - elapsed / (duration - Theme.Motion.revealOutSeconds))
+        return opening ? min(1, origin + elapsed / Theme.Motion.foldSeconds)
+            : max(0, origin - elapsed / closingDuration)
     }
 
     struct Frame {
         let room: CGFloat
-        let fields: Double
-        let options: Double
+        let actions: CGFloat
+        let finished: Bool
+    }
 
-        init(position: Double) {
-            // Smoothstep keeps the ends still. Text takes turns, with the fields
-            // already fading while the bottom edge has barely started moving.
-            room = position * position * (3 - 2 * position)
-            let handoff = Theme.Motion.revealOutSeconds / Theme.Motion.foldSeconds
-            options = max(0, 1 - position / handoff)
-            fields = pow(max(0, (position - handoff) / (1 - handoff)), 2)
-        }
+    func frame(at now: Double) -> Frame {
+        func ease(_ x: Double) -> CGFloat { x * x * (3 - 2 * x) }
+        let position = position(at: now)
+        let afterClose = now - start - origin * closingDuration
+        let actions = saved ? min(1, max(0, afterClose / Theme.Motion.foldSeconds)) : 1
+        return Frame(room: ease(position), actions: ease(actions),
+                     finished: position == (opening ? 1 : 0) && actions == 1)
     }
 }
 

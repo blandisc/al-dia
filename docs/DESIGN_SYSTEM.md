@@ -336,3 +336,7 @@ Lo que el lint no ve pero también está prohibido: colores con opacidad para te
 1. Si el valor se repite o tiene un rol, va en `Theme/Tokens.swift` (o en `Tokens+<zona>.swift` si es geometría de una sola gráfica) con un comentario de dónde se usa.
 2. Si un patrón aparece en dos pantallas, se vuelve componente en `Components/` con `#Preview` y se agrega al catálogo y a la tabla de arriba.
 3. `Tools/lint-design.sh` debe pasar; `Tools/verify.sh` lo corre.
+
+## Probar una compra en Hoy
+
+En reposo se conserva el `Text` de la cifra y el espacio de `HeroPhrase`. `PurchaseLayer` usa las medidas del ticket para colocar la cuenta sobre Hoy. `Theme.Purchase` en `Tokens+Purchase.swift` reúne los tiempos del prototipo, la luz del aviso, la sombra de los días y las alturas de teclado. La cifra del resultado rueda en 320 ms y el fondo de los días cambia con 18 ms de diferencia entre vecinos. Con movimiento reducido se usa un cruce de 120 ms. En dos columnas el teclado ocupa la derecha. En una columna pasa de tres a cuatro o seis teclas por fila según el espacio disponible.

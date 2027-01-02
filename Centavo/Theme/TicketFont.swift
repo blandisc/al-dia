@@ -46,6 +46,8 @@ enum TicketFont {
 
     /// Every character is this wide, in parts of its size.
     static let advance: CGFloat = 0.6
+    /// And every line this tall.
+    static let lineHeight: CGFloat = 1.3
 
     /// A size already worked out, Dynamic Type included (`AmountInputField`).
     static func fixed(size: CGFloat, weight: Font.Weight) -> Font {

@@ -13,7 +13,7 @@ struct SpendingEffect: Equatable {
     /// past the month's budget, or with the fixed expenses taking all of it.
     init?(pace: BudgetPace, amount: Decimal, replacing: Decimal = 0, money: (Decimal, Bool) -> String) {
         guard !pace.isOverspent, pace.fixedOverBudget == nil else { return nil }
-        let after = pace.dailyAllowance + replacing - amount
+        let after = pace.todayAfterSpending(amount, replacing: replacing)
         isOver = after < 0
         if after < 0 {
             text = String(localized: "Con esto te pasas \(money(after.magnitude, true)) hoy")

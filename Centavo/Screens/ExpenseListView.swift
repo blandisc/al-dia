@@ -69,6 +69,7 @@ struct ExpenseListView: View {
     @State private var previousCurrency = ""
     @State private var showingCatalogs = false
     @State private var adding = false
+    @State private var quotedExpense: ExpensePrefill?
     @State private var editing: Expense?
     @State private var importing = false
     /// A tapped calendar day narrows the list to it.
@@ -303,6 +304,7 @@ struct ExpenseListView: View {
                 ToolbarItem(placement: .principal) {
                     // «Spendiem. Punto.»
                     BarSignature(model: model, viewed: viewed, isCurrent: isCurrent)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.purchase.name = $0 }
                         .clearOfFold(fold)
                         // The «+» is read after the whole list: from the top, VoiceOver offers it
                         // here, the first thing on the screen (2026-11-18).
@@ -315,35 +317,42 @@ struct ExpenseListView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        // Three groups, the first two with their name (B1, 2026-12-22): how the
-                        // month is seen, what the month has, and the app's own.
-                        Section("Ver como") {
-                            Picker("Ver como", selection: $whereItGoesStyle.animation(reduceMotion ? nil : Theme.Motion.restyle)) {
-                                ForEach(WhereItGoesStyle.allCases) { style in
-                                    Label(style.title, systemImage: style.icon).tag(style.rawValue)
+                    if model.purchase.closesInBar {
+                        Button("Cerrar", systemImage: "xmark") {
+                            model.purchase.close(animated: true, still: MotionPolicy.isStill(reduceMotion: reduceMotion))
+                        }
+                        .accessibilityIdentifier("compra-cerrar")
+                    } else {
+                        Menu {
+                            // Three groups, the first two with their name (B1, 2026-12-22): how the
+                            // month is seen, what the month has, and the app's own.
+                            Section("Ver como") {
+                                Picker("Ver como", selection: $whereItGoesStyle.animation(reduceMotion ? nil : Theme.Motion.restyle)) {
+                                    ForEach(WhereItGoesStyle.allCases) { style in
+                                        Label(style.title, systemImage: style.icon).tag(style.rawValue)
+                                    }
                                 }
+                                .pickerStyle(.inline)
                             }
-                            .pickerStyle(.inline)
+                            Section("Tu mes") {
+                                // One line each, no word broken in two (owner, 2026-11-11): the sheet already says
+                                // «del mes», and the ways of paying are still inside «Categorías».
+                                Button("Presupuesto", systemImage: "target") { showingBudget = true }
+                                Button("Cobros", systemImage: "repeat") { showingFixed = true }
+                                Button("Categorías", systemImage: "creditcard") { showingCatalogs = true }
+                            }
+                            Section {
+                                Button("Conectar Wallet", systemImage: "wallet.pass") { showingSetup = true }
+                                Button("Cómo usar Spendiem", systemImage: "book") { startGuide() }
+                                Button("Ajustes", systemImage: "gearshape") { showingSettings = true }
+                            }
+                        } label: {
+                            Label("Más", systemImage: "ellipsis")
                         }
-                        Section("Tu mes") {
-                            // One line each, no word broken in two (owner, 2026-11-11): the sheet already says
-                            // «del mes», and the ways of paying are still inside «Categorías».
-                            Button("Presupuesto", systemImage: "target") { showingBudget = true }
-                            Button("Cobros", systemImage: "repeat") { showingFixed = true }
-                            Button("Categorías", systemImage: "creditcard") { showingCatalogs = true }
-                        }
-                        Section {
-                            Button("Conectar Wallet", systemImage: "wallet.pass") { showingSetup = true }
-                            Button("Cómo usar Spendiem", systemImage: "book") { startGuide() }
-                            Button("Ajustes", systemImage: "gearshape") { showingSettings = true }
-                        }
-                    } label: {
-                        Label("Más", systemImage: "ellipsis")
+                        // With the largest type and the iPhone Duo open upright, the system's menu ran off
+                        // the left of the screen and cut its words (2026-12-25).
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     }
-                    // With the largest type and the iPhone Duo open upright, the system's menu ran off
-                    // the left of the screen and cut its words (2026-12-25).
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
                 // Search and the brass «+» in the system's bottom bar, as Notes does.
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -390,10 +399,13 @@ struct ExpenseListView: View {
                 // Read through a binding, in a view of its own: a sheet's content built here
                 // still sees the state as it was before «Anotar» set it, the first time it opens,
                 // and the sheet came up empty.
-                NewExpenseSheet(pending: $resolvingPending,
+                NewExpenseSheet(pending: $resolvingPending, purchase: $quotedExpense,
                                 // A month to come has no expenses yet: what is written down on it is today's.
                                 initialDate: offset >= 0 ? nil : MonthNavigator.closingMoment(of: viewed),
-                                primaryCurrency: primaryCurrency, saved: reviewed, landed: model.willLand)
+                                primaryCurrency: primaryCurrency, saved: reviewed, landed: { id in
+                                    if quotedExpense != nil { model.purchase.close() }
+                                    model.willLand(id)
+                                })
             }
             // The intents and «Descartar» write the list straight to `UserDefaults`.
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
@@ -487,7 +499,7 @@ struct ExpenseListView: View {
                     }
                 }
             }
-            .modifier(NewsWatch(isShown: $showingNews, isTaken: isCovered || searchOpen, waits: newsWaits(homePending),
+            .modifier(NewsWatch(isShown: $showingNews, isTaken: isCovered || searchOpen || model.purchase.presented, waits: newsWaits(homePending),
                                 links: linksOpened, open: openNews))
             .onChange(of: storedPlans) { _, value in
                 if Store.syncsBudget { BudgetSync.push(value, for: FixedPlan.key) }
@@ -574,6 +586,24 @@ struct ExpenseListView: View {
                 }
             }
         }
+        .modifier(PurchaseLayer(session: model.purchase, currency: primaryCurrency,
+                                fold: newestRows.isEmpty ? nil : fold,
+                                available: isCurrent && !isCovered && !searchOpen && welcomeDecided && !welcomeHides,
+                                quiet: canTeachPurchase) {
+            guard !isCovered, model.purchase.open, model.purchase.price.amount > 0 else { return }
+            var draft = ExpensePrefill(amountText: model.purchase.price.text, currency: primaryCurrency)
+            let hidden = UserCatalog.decodeNames(storedHiddenCategories) + UserCatalog.deletedNames
+            if CategoryStyle.offered(known: [], hidden: hidden).contains("Compras") { draft.category = "Compras" }
+            quotedExpense = draft
+            adding = true
+        })
+    }
+
+    /// Only what is passing holds the first-time line back. A charge to review or a lasting notice
+    /// sits far below the figure, and with one always there the line would never show (2027-01-01).
+    private var canTeachPurchase: Bool {
+        lastDeleted == nil && lastCopy == nil && !phone.isArriving && !MonthLanding.shared.isComing
+            && selectedDay == nil && selectedCategory == nil && trying == nil
     }
 
     /// What the scrolling part asks of the frame: sheets to open, filters to set, an expense to
@@ -898,6 +928,9 @@ private struct HomeContent: View, Equatable {
                         ledger
                     }
                     .modifier(KeepsPlace(model: model))
+                    .onScrollGeometryChange(for: Bool.self) {
+                        $0.contentOffset.y + $0.contentInsets.top != 0
+                    } action: { _, moved in model.purchase.ledgerScrolled = moved }
                 }
             } else {
                 // The top (hero, carousel, filters) is not lazy: it is a handful of views, and a lazy
@@ -912,12 +945,19 @@ private struct HomeContent: View, Equatable {
                 .modifier(KeepsPlace(model: model))
             }
         }
+        .onChange(of: isCurrent ? shown.pace : nil, initial: true) { _, pace in
+            model.purchase.pace = pace
+            if pace == nil { model.purchase.close() }
+        }
+        .onChange(of: !repeated.isEmpty || shown.currencySwitch != nil || model.corrections.undoID(now: now) != nil,
+                  initial: true) { _, warning in model.purchase.hasWarning = warning }
         // Another month starts at its top, where its figure is (M1, 2026-12-23).
         .onChange(of: ListTop(viewed: viewed, asked: model.topsAsked)) { _, _ in
             Theme.Motion.instantly { scroll.scrollTo(edge: .top); topScroll.scrollTo(edge: .top) }
         }
         // Folding or unfolding lays the list out again: it goes back to the row it was on.
         .onChange(of: fold == nil) { _, _ in
+            model.purchase.ledgerScrolled = false
             model.layoutChanged()
             returnToRow(search?.groups ?? month.groups)
         }
@@ -1037,7 +1077,11 @@ private struct ShowsOpenedDay: ViewModifier {
                 // `containerSize` comes without the bars already (measured, 2026-12-24).
                 let bottom = top + scroll.containerSize.height
                 return top...max(top, bottom)
-            } action: { _, sight in model.inSight = sight }
+            } action: { _, sight in
+                model.inSight = sight
+                let moved = sight.lowerBound != 0
+                if moved != model.purchase.scrolled { model.purchase.scrolled = moved }
+            }
             .onChange(of: model.openedDay) { _, opened in
                 guard let opened else { return }
                 let sight = model.inSight
@@ -1189,8 +1233,12 @@ private struct HomeHeader: View {
                 ReceiptHead(date: isCurrent ? now : viewed, isCurrent: isCurrent, payments: month.code.payments)
                     .ticketRow(bottom: Theme.Space.xxl)
                 HeroTotal(summary: summary, viewed: viewed, now: now, isCurrentMonth: isCurrent,
-                          pace: pace, wholeMoney: wholeMoney, entrance: entrance)
+                          pace: pace, wholeMoney: wholeMoney, entrance: entrance,
+                          purchase: model.purchase, filtered: pickedDay != nil && model.carousel.page == 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.purchase.hero = $0 }
+                    .opacity(model.purchase.presented ? Theme.Opacity.hidden : Theme.Opacity.visible)
+                    .accessibilityHidden(model.purchase.presented)
                     // The boleto follows close (owner, 2026-10-30: «mira el espacio»); the carousel adds
                     // its own room to swipe on.
                     .ticketRow(bottom: Theme.Space.s)
@@ -1235,6 +1283,10 @@ private struct HomeHeader: View {
                                   onScrubbing: { model.scrubbing = $0 }, wholeMoney: wholeMoney,
                                   month: viewed, entrance: entrance)
                 }
+                .environment(\.purchaseDay, model.purchase.presented ? pace.map {
+                    PurchaseDay(day: $0.day, last: $0.daysInMonth, quote: model.purchase.quote)
+                } : nil)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.purchase.grid = $0 }
                 // Edge to edge: each page keeps its own margin, so a swipe shows a gap
                 // between them instead of two pages touching.
                 .ticketRow(horizontal: Theme.Space.none)
@@ -1842,6 +1894,8 @@ private struct SaveProblemAlert: ViewModifier {
 /// The sheet of a new expense, filled with a pending payment when «Anotar» opened it.
 private struct NewExpenseSheet: View {
     @Binding var pending: PendingPayment?
+    @Binding var purchase: ExpensePrefill?
+    @State private var acceptsSave = false
     let initialDate: Date?
     let primaryCurrency: String
     let saved: (PendingPayment, PersistentIdentifier) -> Void
@@ -1850,12 +1904,19 @@ private struct NewExpenseSheet: View {
     var body: some View {
         let payment = pending
         ExpenseEditorView(expense: nil, initialDate: initialDate,
-                          prefill: payment?.prefill(primary: primaryCurrency), pendingID: payment?.id,
+                          prefill: payment?.prefill(primary: primaryCurrency) ?? purchase, pendingID: payment?.id,
                           onSave: { id in
                               landed(id)
                               if let payment { saved(payment, id) }
                           },
-                          keepsDraft: payment == nil)
+                          keepsDraft: payment == nil && purchase == nil)
+            // A second tap on «Anotar» must never reach «Guardar» during presentation.
+            .disabled(purchase != nil && !acceptsSave)
+            .task {
+                guard purchase != nil else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { acceptsSave = true }
+            }
     }
 }
 
@@ -2010,6 +2071,7 @@ private extension ExpenseListView {
 
     /// The sheet of a new expense is gone: the numbers move now, where they are seen (M2).
     private func sheetGone() {
+        quotedExpense = nil
         resolvingPending = nil
         model.releaseNumbers(reduceMotion: reduceMotion)
     }
@@ -2542,8 +2604,14 @@ private struct HeroTotal: View {
     let entrance: Entrance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    let purchase: PurchaseSession
+    let filtered: Bool
+
     init(summary: MonthSummary, viewed: Date, now: Date, isCurrentMonth: Bool, pace: BudgetPace?,
-         wholeMoney: @escaping (Decimal) -> String, entrance: Entrance) {
+         wholeMoney: @escaping (Decimal) -> String, entrance: Entrance,
+         purchase: PurchaseSession, filtered: Bool) {
+        self.purchase = purchase
+        self.filtered = filtered
         self.summary = summary
         self.viewed = viewed
         self.now = now
@@ -2707,7 +2775,8 @@ private struct HeroTotal: View {
         // other than anything else on the page.
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
             if let fixedExcess {
-                FixedOverBudgetHero(excess: fixedExcess, text: wholeMoney(fixedExcess))
+                FixedOverBudgetHero(excess: fixedExcess, text: wholeMoney(fixedExcess), purchase: purchase,
+                                    enabled: !filtered)
             } else {
                 Text(verbatim: title)
                     // Grey like every other caption, so the figure under it leads.
@@ -2717,10 +2786,13 @@ private struct HeroTotal: View {
                     // «Hoy puedes gastar» is read with the figure, as one sentence.
                     .accessibilityHidden(allowance != nil)
                 figure
+                    .modifier(PurchaseTap(session: purchase, enabled: isCurrentMonth && pace != nil && !filtered))
             }
             if let pace {
                 HeroPhrase(pace: pace, isCurrentMonth: isCurrentMonth, wholeMoney: wholeMoney)
                     .contentTransition(.identity)
+                    .opacity(purchase.hint ? Theme.Opacity.hidden : Theme.Opacity.visible)
+                    .animation(purchase.hint ? Theme.Purchase.leave : Theme.Purchase.arrive, value: purchase.hint)
             }
             // Adding currencies together would be a lie, so they ride along separately, under the
             // month's total; with «Hoy puedes gastar» on top they would only crowd it (each one
@@ -2743,6 +2815,8 @@ private struct FixedOverBudgetHero: View {
     let excess: Decimal
     let text: String
 
+    let purchase: PurchaseSession
+    let enabled: Bool
     private let caption: LocalizedStringResource = "Tus cobros pasan el presupuesto por"
     private let takesAll: LocalizedStringResource = "Tus cobros se llevan todo el presupuesto"
     private var spoken: String { String(localized: "Tus cobros pasan el presupuesto por \(text)") }
@@ -2756,6 +2830,7 @@ private struct FixedOverBudgetHero: View {
                 .accessibilityIdentifier("fijos-pasan")
                 .accessibilityLabel(spoken)
                 .heroFigure()
+                .modifier(PurchaseTap(session: purchase, enabled: enabled))
                 .foregroundStyle(Theme.brass)
         } else {
             Text("Hoy puedes gastar")
@@ -2765,8 +2840,11 @@ private struct FixedOverBudgetHero: View {
                 .accessibilityIdentifier("fijos-pasan")
                 .accessibilityLabel(Text(takesAll))
                 .heroFigure()
+                .modifier(PurchaseTap(session: purchase, enabled: enabled))
                 .foregroundStyle(Theme.brass)
             Text(takesAll)
+                .opacity(purchase.hint ? Theme.Opacity.hidden : Theme.Opacity.visible)
+                .animation(purchase.hint ? Theme.Purchase.leave : Theme.Purchase.arrive, value: purchase.hint)
                 .font(.ticket(.detail))
                 .foregroundStyle(Theme.muted)
         }

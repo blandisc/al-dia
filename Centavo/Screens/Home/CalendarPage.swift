@@ -263,7 +263,10 @@ private struct DayCell: View {
         }
     }
 
+    @Environment(\.purchaseDay) private var purchase
+
     private var textColor: Color {
+        if day.isToday, purchase != nil { return Theme.ink }
         if isSelected { return Theme.onBrass }
         return switch day.state {
         case .future: Theme.faint
@@ -375,7 +378,8 @@ private struct DayCell: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(fill)
+            .background { PurchaseFill(number: day.number) }
+            .background(day.isToday && purchase != nil ? Theme.brassLow : fill)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
             .overlay {
                 switch day.state {

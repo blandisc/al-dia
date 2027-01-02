@@ -93,7 +93,7 @@ struct CaptureHealthRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+            HStack(alignment: .firstLineCenter, spacing: Theme.Space.m) {
                 Image(systemName: warning.icon)
                     .foregroundStyle(Theme.brass)
                     .accessibilityHidden(true)
@@ -101,6 +101,7 @@ struct CaptureHealthRow: View {
                     Text(warning.title)
                         .font(.ticket(.bodyStrong))
                         .foregroundStyle(Theme.ink)
+                        .alignFirstLineCenter()
                     Text(warning.detail)
                         .font(.ticket(.footnote))
                         .foregroundStyle(Theme.muted)
@@ -290,14 +291,14 @@ struct PendingPaymentsPanel: View {
             }
             if page.remaining > 0, hasBudget || showsList {
                 let title = page.remaining == 1 ? String(localized: "Ver el otro") : String(localized: "Ver los otros \(page.remaining)")
-                SecondaryButton(title, identifier: "ver-otros-pagos") {
+                SecondaryButton(title, identifier: "ver-otros-pagos", alignment: .leading) {
                     offset = page.next
                     focus = .first
                 }
                 .padding(.bottom, Theme.Space.l)
             }
             if page.start > 0 {
-                SecondaryButton("Volver a los primeros", identifier: "volver-primeros-pagos") {
+                SecondaryButton("Volver a los primeros", identifier: "volver-primeros-pagos", alignment: .leading) {
                     offset = 0
                     focus = .first
                 }
@@ -339,15 +340,16 @@ struct PendingPaymentsPanel: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+        HStack(alignment: .firstLineCenter, spacing: Theme.Space.m) {
             Image(systemName: "exclamationmark.circle")
                 .foregroundStyle(Theme.brass)
-                .frame(width: glyphWidth, alignment: .leading)
+                .frame(minWidth: glyphWidth, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Space.xxxs) {
                 Text(PendingPayments.title(for: pending))
                     .font(.ticket(.footnoteStrong))
                     .foregroundStyle(Theme.ink)
+                    .alignFirstLineCenter()
                 Text(lead)
                     .font(.ticket(.detail))
                     .foregroundStyle(Theme.muted)
@@ -482,10 +484,10 @@ struct PendingPaymentsPanel: View {
             if showsList {
                 AdaptiveStack(spacing: Theme.Space.xl) {
                     if amount != nil {
-                        SecondaryButton("Revisar pago", identifier: "pendiente-anotar") { log(payment) }
+                        SecondaryButton("Revisar pago", identifier: "pendiente-anotar", alignment: .leading) { log(payment) }
                             .accessibilityHint("Abre la hoja de gasto nuevo")
                     }
-                    SecondaryButton("Descartar", identifier: "pendiente-descartar") { asking = .one(payment) }
+                    SecondaryButton("Descartar", identifier: "pendiente-descartar", alignment: .leading) { asking = .one(payment) }
                         .accessibilityLabel("Descartar \(Self.name(payment))")
                 }
                 .padding(.top, Theme.Space.s)
@@ -560,15 +562,17 @@ struct PendingPaymentsPanel: View {
                 .accessibilityIdentifier("pendientes-revisar-atajo")
                 .accessibilityHint("Abre la guía del atajo")
             }
-            if folds {
-                SecondaryButton("Descartar todos", identifier: "pendientes-descartar-todos") {
-                    asking = .all(Set(pending.map(\.id)))
-                }
-            }
+            if folds { discardAllButton }
         }
         .padding(.vertical, actionAir)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Perforation() }
+    }
+
+    var discardAllButton: some View {
+        SecondaryButton("Descartar todos", identifier: "pendientes-descartar-todos", alignment: .leading) {
+            asking = .all(Set(pending.map(\.id)))
+        }
     }
 
     private var report: some View {

@@ -152,18 +152,22 @@ struct PrimaryButtonLabel: View {
 struct SecondaryButton: View {
     let title: String
     var identifier: String?
+    let alignment: TextAlignment
     let action: () -> Void
 
     /// A literal: looked up in the catalog.
-    init(_ title: LocalizedStringResource, identifier: String? = nil, action: @escaping () -> Void) {
-        self.init(String(localized: title), identifier: identifier, action: action)
+    init(_ title: LocalizedStringResource, identifier: String? = nil, alignment: TextAlignment = .center,
+         action: @escaping () -> Void) {
+        self.init(String(localized: title), identifier: identifier, alignment: alignment, action: action)
     }
 
     /// A title chosen at run time, shown as it is.
     @_disfavoredOverload
-    init<S: StringProtocol>(_ title: S, identifier: String? = nil, action: @escaping () -> Void) {
+    init<S: StringProtocol>(_ title: S, identifier: String? = nil, alignment: TextAlignment = .center,
+         action: @escaping () -> Void) {
         self.title = String(title)
         self.identifier = identifier
+        self.alignment = alignment
         self.action = action
     }
 
@@ -174,7 +178,7 @@ struct SecondaryButton: View {
                 .font(.ticket(.footnoteStrong))
                 .foregroundStyle(Theme.ink)
                 // In two lines, with large type: centred like the button over it, and not against it.
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(alignment)
                 .padding(.vertical, Theme.Space.xs)
         }
         // 44 pt the finger and VoiceOver can reach: a `.frame` inside a `.plain` label grew the

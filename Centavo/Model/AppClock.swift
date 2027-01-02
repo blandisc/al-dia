@@ -27,6 +27,10 @@ enum AppClock {
         guard arguments.contains("-centavo-demo") || arguments.contains("-centavo-demo-large") else { return .zero }
         let calendar = Calendar.current
         let real = Date.now
+        if DemoData.purchaseExample(arguments),
+           let date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 12)) {
+            return date.timeIntervalSince(real)
+        }
         // FS-1: the last day, so either budget rule gives exactly what remains.
         if arguments.contains("-centavo-fs1"),
            let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 12)) {

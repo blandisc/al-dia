@@ -57,7 +57,6 @@ struct BackupDrawing: View {
     @ScaledMetric(relativeTo: .body) private var cell = Theme.Size.monthCode
     @State private var clock = KeyMonth.Clock()
     @State private var glints = 0
-    @State private var isIn = false
 
     /// Seconds from the month to the key.
     static let closing = Double(KeyMonth.Moment.resting(.full).time / Theme.Motion.Key.closes)
@@ -74,13 +73,16 @@ struct BackupDrawing: View {
     }
 
     var body: some View {
-        KeyMonth(days: days, pose: pose, cell: min(cell, Theme.Size.monthCode), glints: glints, isBusy: stage == .preparing,
+        let monthHeight = min(cell, Theme.Size.monthCode)
+        // KeyMonth lays the open month along the bottom. Center that strip
+        // in the key's footprint, then return to the key's origin as it closes.
+        let monthOffset = (monthHeight - Theme.Size.backupKey) / 2
+        KeyMonth(days: days, pose: pose, cell: monthHeight, glints: glints, isBusy: stage == .preparing,
                  closes: true, isStill: isStill, clock: clock)
             .frame(maxWidth: .infinity)
             .frame(height: Theme.Size.backupKey)
-            // Once its room is open: before, the button passed over it on its way down.
-            .opacity(isIn || isStill ? Theme.Opacity.visible : Theme.Opacity.hidden)
-            .onAppear { withAnimation(isStill ? nil : .smooth(duration: Theme.Motion.Key.clears).delay(Theme.Motion.foldSeconds)) { isIn = true } }
+            .offset(y: stage == .preparing ? monthOffset : Theme.Space.none)
+            .animation(isStill ? nil : .smooth(duration: Self.closing), value: stage == .preparing)
             .accessibilityHidden(true)
             .task(id: shines) {
                 // Once it has closed.

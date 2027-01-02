@@ -1,6 +1,138 @@
 {
   "sourceLanguage" : "es",
   "strings" : {
+    "¿Y si compro esto? Toca la cifra" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What if I buy this? Tap the amount"
+          }
+        }
+      }
+    },
+    "Toca para probar una compra sin guardarla." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to try a purchase without saving it."
+          }
+        }
+      }
+    },
+    "Ya te pasaste por %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re already over by %@"
+          }
+        }
+      }
+    },
+    "Ahora puedes gastar %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can spend %@ now"
+          }
+        }
+      }
+    },
+    "Precio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Price"
+          }
+        }
+      }
+    },
+    "Te faltan **%@** este mes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re **%@** short this month"
+          }
+        }
+      }
+    },
+    "Te pasas **%@** hoy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re **%@** over today"
+          }
+        }
+      }
+    },
+    "Te quedan **%@** hoy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have **%@** left today"
+          }
+        }
+      }
+    },
+    "Es una prueba. No se guarda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just a preview. Nothing is saved."
+          }
+        }
+      }
+    },
+    "Anotar este gasto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log this expense"
+          }
+        }
+      }
+    },
+    "Borrar dígito" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete digit"
+          }
+        }
+      }
+    },
+    "Punto decimal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decimal point"
+          }
+        }
+      }
+    },
     "Ahora dice %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21965,6 +22097,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switch back to %@"
+          }
+        }
+      }
+    },
+    "Te pasas **%@** hoy · luego **%@** por día" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re **%@** over today · then **%@** a day"
+          }
+        }
+      }
+    },
+    "Te quedan **%@** hoy · luego **%@** por día" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have **%@** left today · then **%@** a day"
           }
         }
       }

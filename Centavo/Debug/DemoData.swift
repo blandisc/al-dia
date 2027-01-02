@@ -188,6 +188,11 @@ enum DemoData {
         }
     }
 
+    static func purchaseExample(_ arguments: [String]) -> Bool {
+        isRequested && arguments.contains("-centavo-demo")
+            && (arguments.contains("-centavo-compra") || arguments.contains("-centavo-compra-aviso"))
+    }
+
     static func makeContainer(arguments: [String] = ProcessInfo.processInfo.arguments) throws -> ModelContainer {
         resetDemoPreferences(arguments)
         // Its changes too: a reused simulator carried the last run's history into the next one.
@@ -233,6 +238,36 @@ enum DemoData {
             parts.day = day
             parts.hour = hour
             return calendar.date(from: parts)
+        }
+
+        if purchaseExample(arguments) {
+            // 30 days. The real carry rule yields $340 today and $3,340 free.
+            let defaults = UserDefaults.standard
+            if !arguments.contains("-monthlyBudget") { defaults.set("9000", forKey: BudgetStore.key) }
+            defaults.set(AllowanceMode.carry.rawValue, forKey: AllowanceMode.key)
+            defaults.set("MXN", forKey: CurrencyPreference.key)
+            defaults.set(now.timeIntervalSinceReferenceDate, forKey: WalletWatch.lastArrivalKey)
+            defaults.removeObject(forKey: CaptureArrival.firstKey)
+            let sample: [(Int, String, Decimal, String)] = [
+                (20, "Tacos El Güero", 125, "Comida"), (20, "Café Niebla", 60, "Café"),
+                (19, "La Comer", 415, "Despensa"), (19, "Metro", 10, "Transporte"),
+                (18, "Cine Tonalá", 170, "Salidas"), (17, "Farmacia San Pablo", 140, "Salud"),
+                (16, "Gasolina", 530, "Auto"), (15, "Mercado de Coyoacán", 285, "Despensa"),
+                (14, "Frutería Lupita", 124, "Despensa"), (13, "Café Avellaneda", 65, "Café"),
+                (12, "Tintorería", 195, "Casa"), (11, "Veterinaria Roma", 510, "Mascotas"),
+                (10, "El Parnita", 245, "Comida"), (9, "Superama", 286, "Despensa"),
+                (8, "Teatro Milán", 420, "Salidas"), (6, "Lavandería", 82, "Casa"),
+                (5, "Café de Tacuba", 185, "Comida"), (4, "Taller de bicis", 248, "Transporte"),
+                (3, "Cine", 120, "Salidas"), (2, "Librería Porrúa", 132, "Libros"),
+                (1, "Mercado de Medellín", 1313, "Despensa")
+            ]
+            for (day, shop, amount, category) in sample {
+                guard let date = at(day: day, hour: shop == "Café Niebla" ? 9 : 11) else { continue }
+                context.insert(Expense(amount: amount, currencyMarker: "MXN", merchant: shop,
+                                       date: date, category: category))
+            }
+            try context.save()
+            return container
         }
 
         if arguments.contains("-centavo-fs1") {

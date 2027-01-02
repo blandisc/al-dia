@@ -1212,3 +1212,9 @@ Antes, «Es este» juntaba el pago y callaba que había subido: el mes siguiente
 - Cuenta el mes del pago, aunque el aviso haya llegado después. Un aviso ilegible abre la hoja de gasto. Un CSV con fecha y comercio legibles puede dejar un pago por revisar. Si falló el guardado, solo se ofrecen los renglones que el importador intentó guardar. Una decisión de dejar fuera un renglón se respeta.
 - Los posibles repetidos son los que marcó la captura. «No es repetido» quita esa marca del gasto. Las preguntas sobre cobros programados siguen en Cobros porque la fecha prevista por sí sola no prueba que se haya pagado.
 - Como en la maqueta, al resolver el último renglón se muestra la cifra de antes de la primera corrección. Se deshace primero la última, incluso al cambiar de una a dos columnas. El historial de Deshacer vive en memoria, como al borrar desde la lista.
+
+## 2027-01-01 — ¿Y si compro esto?
+
+- La cuenta usa el `BudgetPace` que ya dibujó Hoy. La resta del alta y el reparto para cerrar el mes se comparten con la prueba. Al cambiar de día se actualiza el presupuesto del ticket y se conserva el precio.
+- El precio vive en memoria. Solo se recuerda en este dispositivo que la persona descubrió la función. La prueba utiliza el alta existente con borradores desactivados y vuelve a Hoy tras guardar.
+- La cifra conserva su identificador y sus medidas. Cuando el boleto tiene abierta la tarjeta de un día, el primer toque fuera de ella conserva la acción de soltar ese día. En la página de calendario se puede probar con el día seleccionado.

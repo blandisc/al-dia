@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- **¿Y si compro esto?** Toca la cifra de Hoy y escribe el precio para ver cuánto quedaría hoy y en los días siguientes. Si decides anotar la compra, el monto pasa al formulario de gasto.
 - **Revisa pagos debajo de «Hoy puedes gastar».** Anota un pago pendiente, borra un repetido o confirma que fueron dos compras. Si falta la cantidad, puedes revisarla. Al terminar ves la cifra anterior y puedes deshacer cada cambio.
 - **Guía viva: «Cómo usar Spendiem».** Busca lo que quieres hacer, pruébalo ahí mismo y ve cómo cambia lo que puedes gastar. Se abre desde Hoy, en «···», y desde Ajustes.
 - La guía para conectar Wallet usa el nombre exacto de cada botón de Atajos y avisa que dejes un solo atajo activo, para que un pago no se anote dos veces.

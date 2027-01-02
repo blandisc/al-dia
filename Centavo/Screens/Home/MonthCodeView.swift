@@ -147,6 +147,7 @@ struct MonthCodeView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
+        .overlay { PurchaseFill(number: day.number).clipShape(shape) }
         .overlay(alignment: .top) {
             if code.isOver(day), withoutColor {
                 // Past the day's limit, for whoever asked iOS not to tell things apart by color

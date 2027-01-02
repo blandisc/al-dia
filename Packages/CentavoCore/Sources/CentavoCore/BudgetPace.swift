@@ -101,7 +101,9 @@ public struct BudgetPace: Equatable, Sendable {
 
     /// What is left once the fixed expenses still to come are set apart: «te quedan $X
     /// libres». Never below zero.
-    public var free: Decimal { max(0, remaining - reserved) }
+    public var free: Decimal { max(0, unreserved) }
+    /// Keep a deficit for a quote, even when nothing is available to spend.
+    var unreserved: Decimal { remaining - reserved }
     /// Days left in the month, today included.
     public let daysLeft: Int
     /// The day of the month `date` falls on, and how many days the month has.
@@ -112,9 +114,15 @@ public struct BudgetPace: Equatable, Sendable {
     /// expenses still to come set apart: «Con $229 al día llegas a fin de mes». Whole units,
     /// rounded down. `nil` on the last day, or with nothing left to share.
     public var perDayToClose: Decimal? {
+        guard let each = dailyToClose(after: 0, cents: false), each > 0 else { return nil }
+        return each
+    }
+
+    /// Shared by Hoy and a tentative expense. Zero per day is a valid quote.
+    func dailyToClose(after price: Decimal, cents: Bool) -> Decimal? {
         guard daysLeft > 1 else { return nil }
-        let each = Self.whole(free / Decimal(daysLeft - 1))
-        return each > 0 ? each : nil
+        let scale: Decimal = cents ? 100 : 1
+        return Self.whole(max(0, free - price) * scale / Decimal(daysLeft - 1)) / scale
     }
 
     /// Which rule made `dailyAllowance`.
@@ -295,7 +303,7 @@ public struct BudgetPace: Equatable, Sendable {
     }
 
     /// Rounded down, toward less money: $189.70 is $189 and −$300.20 is −$301.
-    private static func whole(_ value: Decimal, _ mode: NSDecimalNumber.RoundingMode = .down) -> Decimal {
+    static func whole(_ value: Decimal, _ mode: NSDecimalNumber.RoundingMode = .down) -> Decimal {
         var input = value
         var output = Decimal()
         NSDecimalRound(&output, &input, 0, mode)

@@ -35,6 +35,7 @@ final class HomeModel {
     @ObservationIgnored var swipeBlocked = false
     /// Where the carousel's pages stand, moved by the swipe over the whole top of the screen.
     let carousel = CarouselMotion()
+    let purchase = PurchaseSession()
     /// The sum behind the figure is open («ver cuenta ⌄»). Here, so it stays open when the Duo
     /// unfolds and the screen is laid out again.
     var showsSum = false

@@ -88,16 +88,26 @@ final class NewPhoneUITests: XCTestCase {
 
     private func openBackupSample(_ extra: [String]) -> XCUIApplication {
         let app = open(["-centavo-demo", "-centavo-respaldo-ejemplo", "-centavo-automatizacion"] + extra)
+        let surface = app.windows.firstMatch
         app.buttons[english ? "More" : "Más"].firstMatch.tap()
         // Con letra grande queda más abajo en el menú.
         let settings = app.buttons[english ? "Settings" : "Ajustes"]
-        for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { app.swipeUp() }
+        for _ in 0..<5 where !(settings.waitForExistence(timeout: 2) && settings.isHittable) { surface.swipeUp() }
         need(settings, "No abrió el menú").tap()
         let backup = app.buttons["ajustes-respaldo"]
-        for _ in 0..<8 where !(backup.waitForExistence(timeout: 1) && backup.isHittable) { app.swipeUp() }
+        for _ in 0..<8 where !(backup.waitForExistence(timeout: 1) && backup.isHittable) { surface.swipeUp() }
         backup.tap()
         need(app.buttons["respaldo-propia"], "No abrió Respaldo")
         return app
+    }
+
+    private func assertStill(_ element: XCUIElement, at frame: CGRect,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.exists, element.identifier, file: file, line: line)
+        XCTAssertFalse(frame.isEmpty, element.identifier, file: file, line: line)
+        XCTAssertEqual(element.frame.minX, frame.minX, file: file, line: line)
+        XCTAssertEqual(element.frame.minY, frame.minY, file: file, line: line)
+        XCTAssertEqual(element.frame.size, frame.size, file: file, line: line)
     }
 
     func testBackupPasswordRoundTrip() {
@@ -108,41 +118,112 @@ final class NewPhoneUITests: XCTestCase {
         let cancel = app.buttons["respaldo-sin-contrasena"]
         let folder = app.buttons["respaldo-carpeta"]
         let above = app.buttons["respaldo-ahora"]
-        for _ in 0..<4 where !own.isHittable { app.swipeUp() }
-        // It once filled half the screen with no words (2027-01-01): one line. Its frame carries the 16 pt over it.
+        let surface = app.windows.firstMatch
+        for _ in 0..<4 where !own.isHittable { surface.swipeUp() }
+        // Leave room to tap Cancel without XCTest scrolling the page to reach it.
+        // From the margin: a slow drag that starts on the button can press it.
+        let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: own.frame.midY / surface.frame.height))
+        let target = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4))
+        if start.screenPoint.y > target.screenPoint.y {
+            start.press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        // It once filled half the screen with no words (2027-01-01): one line.
         XCTAssertLessThan(above.frame.height, 90)
         XCTAssertGreaterThan(above.frame.width, above.frame.height * 3)
         let top = above.frame.minY
-        let closed = folder.frame.minY
+        let closed = folder.frame
+        let trigger = own.frame
+        XCTAssertLessThanOrEqual(closed.maxY, trigger.minY)
         XCTAssertFalse(first.exists || again.exists)
         own.tap()
         need(cancel, "No ofreció seguir sin contraseña")
         XCTAssertTrue(first.exists && again.exists)
-        XCTAssertFalse(app.keyboards.firstMatch.exists || own.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        assertStill(own, at: trigger)
+        assertStill(folder, at: closed)
+        XCTAssertGreaterThan(first.frame.minY, own.frame.maxY)
         XCTAssertEqual(above.frame.minY, top, accuracy: 1)
         // The accessibility frames can cover just the text. Measure between centres
         // to include the 15 pt on both sides of the divider, even on the last action.
         let save = need(app.buttons["respaldo-guardar-contrasena"], "No apareció Guardar contraseña")
         let rows = [first, again, save, cancel]
-        for (upper, lower) in zip(rows, rows.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(lower.frame.midY - upper.frame.midY, 74, lower.identifier)
+        // The rows open with an animation: measure them once they have arrived.
+        var arrived = CGRect.null
+        for _ in 0..<20 where arrived != cancel.frame {
+            arrived = cancel.frame
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         }
-        XCTAssertGreaterThan(folder.frame.minY, cancel.frame.maxY)
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(lower.frame.midY - upper.frame.midY, 74, "\(lower.identifier) \(rows.map(\.frame))")
+            XCTAssertLessThanOrEqual(upper.frame.maxY, lower.frame.minY)
+        }
         cancel.tap()
-        need(own, "No volvió la opción de contraseña")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        assertStill(own, at: trigger)
         XCTAssertFalse(first.exists || again.exists || cancel.exists)
         XCTAssertEqual(above.frame.minY, top, accuracy: 1)
-        XCTAssertEqual(folder.frame.minY, closed, accuracy: 1)
+        assertStill(folder, at: closed)
 
         // The second field used to have no focus binding.
         own.tap()
         need(again, "No volvió a abrir los campos").tap()
         need(app.keyboards.firstMatch, "No abrió el teclado")
-        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !cancel.isHittable { surface.swipeUp() }
         cancel.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         need(own, "No se cerró con el teclado abierto")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(first.exists || again.exists)
+    }
+
+    /// With the keyboard up, «Guardar contraseña» can sit behind it: Return goes to the second field and then saves.
+    func testReturnKeySavesTheNewPassword() {
+        let app = openBackupSample([])
+        let own = app.buttons["respaldo-propia"]
+        for _ in 0..<4 where !own.isHittable { app.windows.firstMatch.swipeUp() }
+        own.tap()
+        let first = need(app.secureTextFields["respaldo-contrasena"], "No abrió la contraseña")
+        first.tap()
+        need(app.keyboards.firstMatch, "No abrió el teclado")
+        first.typeText("prueba-123\n")
+        app.secureTextFields["respaldo-repite"].typeText("prueba-123\n")
+        XCTAssertTrue(first.waitForNonExistence(timeout: 8), "Retorno no guardó")
+        need(app.buttons["respaldo-cambiar-contrasena"], "No quedó guardada")
+    }
+
+    func testPasswordAnchorAtLargestText() {
+        checkPasswordAnchor(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+                            changing: false)
+    }
+
+    func testChangePasswordAnchor() {
+        checkPasswordAnchor(extra: ["-centavo-con-contrasena"], changing: true)
+    }
+
+    func testChangePasswordAnchorAtLargestText() {
+        checkPasswordAnchor(extra: ["-centavo-con-contrasena", "-UIPreferredContentSizeCategoryName",
+                                    "UICTContentSizeCategoryAccessibilityXXXL"], changing: true)
+    }
+
+    private func checkPasswordAnchor(extra: [String], changing: Bool) {
+        let app = openBackupSample(extra)
+        let button = app.buttons[changing ? "respaldo-cambiar-contrasena" : "respaldo-propia"]
+        for _ in 0..<8 where !button.isHittable { app.windows.firstMatch.swipeUp(velocity: .slow) }
+        XCTAssertTrue(button.isHittable)
+        let folder = app.buttons["respaldo-carpeta"]
+        let whereFrame = folder.frame
+        let trigger = button.frame
+        button.tap()
+        let first = need(app.secureTextFields["respaldo-contrasena"], "No abrió la contraseña")
+        assertStill(folder, at: whereFrame)
+        assertStill(button, at: trigger)
+        XCTAssertGreaterThan(first.frame.minY, trigger.maxY)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        snap(changing ? "respaldo-cambiar" : "respaldo-propia-maxima")
+        button.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        assertStill(folder, at: whereFrame)
+        assertStill(button, at: trigger)
     }
 
     func testBackupButtonWithLargestText() throws {
@@ -174,11 +255,16 @@ final class NewPhoneUITests: XCTestCase {
             sleep(1)
             snap("\(prefix)motivo-\(name)")
             for _ in 0..<4 where !solve.isHittable { app.swipeUp() }
+            let folder = app.buttons["respaldo-carpeta"]
+            let distance = solve.frame.minY - folder.frame.minY
             solve.tap()
             sleep(3)
             snap("\(prefix)motivo-\(name)-resuelve")
             if opensPassword {
                 XCTAssertTrue(app.secureTextFields["respaldo-contrasena"].exists, "No abrió la contraseña")
+                XCTAssertGreaterThan(app.secureTextFields["respaldo-contrasena"].frame.minY, solve.frame.maxY)
+                // The keyboard may scroll the entire card, never its individual rows.
+                XCTAssertEqual(solve.frame.minY - folder.frame.minY, distance, accuracy: 1)
                 XCTAssertTrue(app.keyboards.firstMatch.exists, "No quedó lista para escribir")
             } else {
                 XCTAssertFalse(solve.isHittable, "No abrió las carpetas")
@@ -280,7 +366,12 @@ final class NewPhoneUITests: XCTestCase {
         XCTAssertEqual(warning.label, english ? "Without iCloud, this backup only opens on this iPhone."
                                               : "Sin iCloud, esta copia solo se abre en este iPhone.")
         snap("respaldo-solo-aqui")
-        need(app.buttons["respaldo-poner-contrasena"], "Falta poner contraseña").tap()
+        let put = need(app.buttons["respaldo-poner-contrasena"], "Falta poner contraseña")
+        let field = need(app.secureTextFields["respaldo-contrasena"], "Sin iCloud debe abrir ya desplegado")
+        XCTAssertGreaterThan(put.frame.minY, app.buttons["respaldo-carpeta"].frame.maxY)
+        XCTAssertGreaterThan(field.frame.minY, put.frame.maxY)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        put.tap()
         need(app.secureTextFields["respaldo-contrasena"], "No abrió la contraseña")
         need(app.keyboards.firstMatch, "No quedó lista para escribir")
     }
@@ -366,11 +457,18 @@ final class NewPhoneUITests: XCTestCase {
         sleep(2)
         snap("sube-0-antes")
         for _ in 0..<4 where !now.isHittable { surface.swipeUp() }
+        let before = now.frame
+        let below = app.buttons["respaldo-carpeta"]
+        let whereBefore = below.frame
         now.tap()
         usleep(900_000)
+        assertStill(now, at: before)
+        assertStill(below, at: whereBefore)
         snap("sube-1-preparando")
         sleep(3)
         snap("sube-2-subiendo")
+        assertStill(now, at: before)
+        assertStill(below, at: whereBefore)
         let title = app.staticTexts["respaldo-estado"]
         // Apagado mientras sube; encendido si falló, si espera internet y al terminar.
         XCTAssertEqual(now.isEnabled, waits || asked.contains("falla"), "«Respaldar ahora» a media subida: \(title.label)")
@@ -385,6 +483,8 @@ final class NewPhoneUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: done, object: title)], timeout: 60), .completed, "No dijo que llegó")
             sleep(2)
             XCTAssertTrue(now.isEnabled, "No se volvió a encender")
+            assertStill(now, at: before)
+            assertStill(below, at: whereBefore)
             snap("sube-3-listo")
         }
         surface.swipeUp()

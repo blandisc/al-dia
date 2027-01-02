@@ -12,14 +12,15 @@ struct BackupWarningRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+            HStack(alignment: .firstLineCenter, spacing: Theme.Space.m) {
                 // The mark in brass, the words in ink (owner, 2026-11-11): as every warning.
                 Image(systemName: WarningText.symbol)
                     .imageScale(.small)
                     .foregroundStyle(Theme.brass)
-                    .frame(width: glyphWidth, alignment: .leading)
+                    .frame(minWidth: glyphWidth, alignment: .leading)
                 Text(text)
                     .font(.ticket(.detail))
+                    .alignFirstLineCenter()
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -33,5 +34,22 @@ struct BackupWarningRow: View {
         // «··· › Ajustes › …» said with the button's spoken name, «Más» (`MenuPath`, 2026-11-19).
         .spokenMenuPath(text)
         .accessibilityHint("Abre Ajustes")
+    }
+}
+
+extension VerticalAlignment {
+    private enum FirstLineCenter: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    static let firstLineCenter = VerticalAlignment(FirstLineCenter.self)
+}
+
+extension View {
+    /// On the title alone, subtract the distance between baselines to exclude all later lines.
+    func alignFirstLineCenter() -> some View {
+        alignmentGuide(.firstLineCenter) { size in
+            (size.height - (size[.lastTextBaseline] - size[.firstTextBaseline])) / 2
+        }
     }
 }
